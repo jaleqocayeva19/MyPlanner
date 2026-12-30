@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import { INITIAL_DATA, STORAGE_KEY } from './data/initialData.js'
+import { AiAgentDrawer } from './components/AiAgentDrawer'
 import {
   calculateDailyCompletion,
   calculateMonthlyMetrics,
@@ -353,6 +354,7 @@ function App() {
   })
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+  const [aiAgentOpen, setAiAgentOpen] = useState(false)
   const theme = data.theme
   const [notice, setNotice] = useState(initial.message)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -647,6 +649,35 @@ function App() {
     setNotice('İstiqamət çəkiləri 100%-ə balanslaşdırıldı.')
   }
 
+  function addAgentWeeklyTasks(week: number, titles: string[]) {
+    const existingTitles = new Set(data.tasks
+      .filter((task) => task.week === week)
+      .map((task) => task.title.trim().toLocaleLowerCase('az')))
+    const uniqueTitles = [...new Set(titles.map((title) => title.trim()).filter(Boolean))]
+      .filter((title) => !existingTitles.has(title.toLocaleLowerCase('az')))
+    if (!uniqueTitles.length) {
+      setNotice(`Bu tapşırıqlar Həftə ${week} planında artıq var.`)
+      return
+    }
+    setData((current) => ({
+      ...current,
+      tasks: [
+        ...current.tasks,
+        ...uniqueTitles.map((title, index) => ({
+          id: `ai-task-${Date.now()}-${index}`,
+          title,
+          description: 'AI Köməkçi tərəfindən təklif edilib və təsdiqlənib.',
+          done: false,
+          status: 'todo' as const,
+          progress: 0,
+          priority: uniqueTitles.length - index,
+          week,
+        })),
+      ],
+    }))
+    setNotice(`${uniqueTitles.length} təsdiqlənmiş tapşırıq Həftə ${week} planına əlavə edildi.`)
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -673,6 +704,16 @@ function App() {
           <button className="action-button clear-action" onClick={() => setConfirmation('clear')}>
             <Trash2 size={15} />
             <span>Təmizlə</span>
+          </button>
+          <button
+            className="action-button ai-agent-trigger"
+            type="button"
+            onClick={() => setAiAgentOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={aiAgentOpen}
+          >
+            <Sparkles size={15} />
+            <span>AI Köməkçi</span>
           </button>
           <div className="theme-picker">
             <button
@@ -851,6 +892,15 @@ function App() {
           </button>
         ))}
       </nav>
+      <AiAgentDrawer
+        open={aiAgentOpen}
+        onClose={() => setAiAgentOpen(false)}
+        goals={data.goals}
+        tasks={data.tasks}
+        activeWeek={activeWeek}
+        readiness={averageProgress}
+        onAddWeeklyTasks={addAgentWeeklyTasks}
+      />
       {taskModal && (
         <TaskModal
           pillars={data.pillars}
