@@ -12,8 +12,8 @@ import {
   Compass,
   Leaf,
   Languages,
-  Moon,
   MoreHorizontal,
+  Palette,
   Pencil,
   Plus,
   RotateCcw,
@@ -36,8 +36,9 @@ import {
 } from './utils/calculations.js'
 import './App.css'
 
-type TabId = 'today' | 'directions' | 'quarterly' | 'monthly' | 'weekly'
-type Theme = 'dark' | 'light'
+type TabId = 'today' | 'weekly' | 'monthly' | 'quarterly' | 'annual'
+type Theme = 'midnight' | 'paper' | 'forest' | 'daylight'
+type LegacyTheme = 'dark' | 'light'
 
 type Pillar = {
   id: string
@@ -79,12 +80,21 @@ type PlannerData = {
   theme: Theme
 }
 
+type ImportablePlannerData = Omit<PlannerData, 'theme'> & { theme: Theme | LegacyTheme }
+
 const TABS: { id: TabId; label: string; icon: typeof CalendarDays }[] = [
   { id: 'today', label: 'Bu gün', icon: Sun },
-  { id: 'directions', label: 'İstiqamətlər', icon: Compass },
-  { id: 'quarterly', label: 'Rüblük', icon: Target },
-  { id: 'monthly', label: 'Aylıq', icon: CalendarDays },
   { id: 'weekly', label: 'Həftəlik', icon: CheckCircle2 },
+  { id: 'monthly', label: 'Aylıq', icon: CalendarDays },
+  { id: 'quarterly', label: 'Rüblük', icon: Target },
+  { id: 'annual', label: 'İllik', icon: Compass },
+]
+
+const THEME_OPTIONS: { id: Theme; label: string; description: string }[] = [
+  { id: 'midnight', label: 'Sakit Gecə', description: 'Dərin göy və yumşaq mavi' },
+  { id: 'paper', label: 'İsti Kağız', description: 'Krem kağız, gil və adaçayı' },
+  { id: 'forest', label: 'Meşə Sakitliyi', description: 'Şam yaşılı və sakit kəhrəba' },
+  { id: 'daylight', label: 'Minimal Açıq', description: 'Sərin ağ və zərif indiqo' },
 ]
 
 const PILLAR_ICONS: Record<string, typeof Compass> = {
@@ -98,7 +108,7 @@ const PILLAR_ICONS: Record<string, typeof Compass> = {
   sparkles: Sparkles,
 }
 
-function isPlannerData(value: unknown): value is PlannerData {
+function isPlannerData(value: unknown): value is ImportablePlannerData {
   if (!value || typeof value !== 'object') return false
   const candidate = value as Record<string, unknown>
   return Array.isArray(candidate.pillars)
@@ -137,12 +147,24 @@ function isPlannerData(value: unknown): value is PlannerData {
       && (item.status === undefined || ['todo', 'in_progress', 'done'].includes(item.status))
       && (item.progress === undefined || (Number.isFinite(item.progress) && item.progress >= 0 && item.progress <= 100))
       && (item.priority === undefined || (Number.isFinite(item.priority) && item.priority >= 0)))
-    && (candidate.theme === 'dark' || candidate.theme === 'light')
+    && (candidate.theme === 'midnight'
+      || candidate.theme === 'paper'
+      || candidate.theme === 'forest'
+      || candidate.theme === 'daylight'
+      || candidate.theme === 'dark'
+      || candidate.theme === 'light')
 }
 
-function normalizePlannerData(data: PlannerData): PlannerData {
+function normalizeTheme(theme: Theme | LegacyTheme): Theme {
+  if (theme === 'dark') return 'midnight'
+  if (theme === 'light') return 'paper'
+  return theme
+}
+
+function normalizePlannerData(data: ImportablePlannerData): PlannerData {
   return {
     ...data,
+    theme: normalizeTheme(data.theme),
     tasks: data.tasks.map((task, index) => ({
       ...task,
       description: task.description ?? '',
@@ -197,6 +219,9 @@ function App() {
   const [initial] = useState(readSavedData)
   const [data, setData] = useState<PlannerData>(initial.data)
   const [activeTab, setActiveTab] = useState<TabId>('today')
+  const [annualSection, setAnnualSection] = useState<'overview' | 'pillars'>('overview')
+  const [selectedQuarter, setSelectedQuarter] = useState(1)
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false)
   const theme = data.theme
   const [notice, setNotice] = useState(initial.message)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -231,6 +256,16 @@ function App() {
 
   function openGoalModal(goal: Goal | null = null, pillarId: string | null = null, allowTask = false, initialMonth: number | null = null) {
     setTaskModal({ goal, pillarId, allowTask, initialMonth })
+  }
+
+  function navigateToPillars() {
+    setAnnualSection('pillars')
+    setActiveTab('annual')
+  }
+
+  function selectTheme(nextTheme: Theme) {
+    setData((current) => ({ ...current, theme: nextTheme }))
+    setThemeMenuOpen(false)
   }
 
   function exportData() {
@@ -279,17 +314,6 @@ function App() {
     setData((current) => ({ ...current, goals: [], tasks: [] }))
     setConfirmation(null)
     setNotice('Məqsədlər və irəliləyiş təmizləndi.')
-  }
-
-  function toggleTask(taskId: string) {
-    setData((current) => ({
-      ...current,
-      tasks: current.tasks.map((task) => {
-        if (task.id !== taskId) return task
-        const status = getNextStatus(task.status)
-        return { ...task, status, progress: getProgressForStatus(status, task.progress), done: status === 'done' }
-      }),
-    }))
   }
 
   function setTaskProgress(taskId: string, progress: number) {
@@ -420,14 +444,34 @@ function App() {
             <Trash2 size={15} />
             <span>Təmizlə</span>
           </button>
-          <button
-            className="theme-button"
-            onClick={() => setData((current) => ({ ...current, theme: current.theme === 'dark' ? 'light' : 'dark' }))}
-            aria-label={theme === 'dark' ? 'Açıq görünüşə keç' : 'Tünd görünüşə keç'}
-            title={theme === 'dark' ? 'Açıq görünüş' : 'Tünd görünüş'}
-          >
-            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
+          <div className="theme-picker">
+            <button
+              className="theme-picker-trigger"
+              onClick={() => setThemeMenuOpen((open) => !open)}
+              aria-haspopup="true"
+              aria-expanded={themeMenuOpen}
+            >
+              <Palette size={16} />
+              <span>Tema / Dizayn</span>
+              <ChevronRight className={themeMenuOpen ? 'theme-chevron expanded' : 'theme-chevron'} size={13} />
+            </button>
+            {themeMenuOpen && (
+              <div className="theme-menu" role="group" aria-label="Tema / Dizayn seçici">
+                {THEME_OPTIONS.map((option) => (
+                  <button
+                    className={`theme-option${theme === option.id ? ' selected' : ''}`}
+                    key={option.id}
+                    aria-pressed={theme === option.id}
+                    onClick={() => selectTheme(option.id)}
+                  >
+                    <span className={`theme-swatch ${option.id}`} />
+                    <span className="theme-option-copy"><strong>{option.label}</strong><small>{option.description}</small></span>
+                    {theme === option.id && <Check size={15} />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <input
             ref={fileInput}
             className="visually-hidden"
@@ -451,7 +495,6 @@ function App() {
             data={data}
             averageProgress={averageProgress}
             completedTasks={completedTasks}
-            onToggleTask={toggleTask}
             onSetTaskProgress={setTaskProgress}
             onCycleGoalStatus={cycleGoalStatus}
             onSetGoalProgress={setGoalProgress}
@@ -459,21 +502,32 @@ function App() {
             onDeleteGoal={deleteGoal}
             onCreateGoal={() => openGoalModal(null, null, true)}
             onNavigate={setActiveTab}
+            onNavigateToPillars={navigateToPillars}
           />
         )}
-        {activeTab === 'directions' && (
-          <DirectionsPage
+        {activeTab === 'annual' && (
+          <AnnualPage
+            section={annualSection}
+            onSelectSection={setAnnualSection}
             data={data}
+            averageProgress={averageProgress}
+            quarterlyMetrics={quarterlyMetrics}
             pillarMetrics={pillarMetrics}
-            onAddPillar={() => setPillarModal('new')}
-            onEditPillar={(pillar) => setPillarModal(pillar)}
-            onDeletePillar={setPillarToDelete}
-            onBalanceWeights={balanceWeights}
-            onAddGoal={(pillarId) => openGoalModal(null, pillarId)}
+            onOpenPillars={navigateToPillars}
+            onOpenQuarterly={(quarter) => {
+              if (quarter) setSelectedQuarter(quarter)
+              setActiveTab('quarterly')
+            }}
+            onAddGoal={() => openGoalModal()}
             onEditGoal={(goal) => openGoalModal(goal)}
             onDeleteGoal={deleteGoal}
             onCycleGoalStatus={cycleGoalStatus}
             onSetGoalProgress={setGoalProgress}
+            onAddPillar={() => setPillarModal('new')}
+            onEditPillar={(pillar) => setPillarModal(pillar)}
+            onDeletePillar={setPillarToDelete}
+            onBalanceWeights={balanceWeights}
+            onAddGoalToPillar={(pillarId) => openGoalModal(null, pillarId)}
           />
         )}
         {activeTab === 'quarterly' && (
@@ -481,6 +535,8 @@ function App() {
             goals={data.goals}
             pillars={data.pillars}
             metrics={quarterlyMetrics}
+            selectedQuarter={selectedQuarter}
+            onSelectQuarter={setSelectedQuarter}
             onCycleGoalStatus={cycleGoalStatus}
             onEditGoal={(goal) => openGoalModal(goal)}
             onDeleteGoal={deleteGoal}
@@ -503,6 +559,8 @@ function App() {
             pillars={data.pillars}
             metrics={weeklyMetrics}
             onSetGoalProgress={setGoalProgress}
+            onEditGoal={(goal) => openGoalModal(goal)}
+            onDeleteGoal={deleteGoal}
             onCreateGoal={(month) => openGoalModal(null, null, false, month)}
           />
         )}
@@ -582,7 +640,6 @@ function TodayPage({
   data,
   averageProgress,
   completedTasks,
-  onToggleTask,
   onSetTaskProgress,
   onCycleGoalStatus,
   onSetGoalProgress,
@@ -590,11 +647,11 @@ function TodayPage({
   onDeleteGoal,
   onCreateGoal,
   onNavigate,
+  onNavigateToPillars,
 }: {
   data: PlannerData
   averageProgress: number
   completedTasks: number
-  onToggleTask: (taskId: string) => void
   onSetTaskProgress: (taskId: string, progress: number) => void
   onCycleGoalStatus: (goalId: string) => void
   onSetGoalProgress: (goalId: string, progress: number) => void
@@ -602,6 +659,7 @@ function TodayPage({
   onDeleteGoal: (goalId: string) => void
   onCreateGoal: () => void
   onNavigate: (tab: TabId) => void
+  onNavigateToPillars: () => void
 }) {
   const [today] = useState(() => {
     const date = new Date()
@@ -618,46 +676,12 @@ function TodayPage({
       <PageHeading eyebrow={today} title="Yavaş-yavaş, öz ritmində." subtitle="Böyük dəyişikliklər kiçik, davamlı addımlardan başlayır.">
         <button className="primary-button" onClick={onCreateGoal}><Plus size={16} /> Yeni məqsəd</button>
       </PageHeading>
-      <section className="readiness-card" aria-label="Ümumi 2027 Hazırlıq Balı">
-        <div className="readiness-copy">
-          <p className="eyebrow">ÜMUMİ 2027 HAZIRLIQ BALI (%)</p>
-          <strong>{averageProgress}<span>%</span></strong>
-          <p>Pillarlara və məqsəd ballarına əsaslanan çəkili irəliləyiş.</p>
-        </div>
-        <div className="readiness-visual">
-          <div
-            className="readiness-ring"
-            role="progressbar"
-            aria-label="Ümumi 2027 Hazırlıq Balı"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={averageProgress}
-            style={{ '--readiness-progress': `${averageProgress * 3.6}deg` } as React.CSSProperties}
-          >
-            <span>{averageProgress}%</span>
-          </div>
-          <span>{data.goals.filter((goal) => goal.status === 'done').length} / {data.goals.length} məqsəd tamamlanıb</span>
-        </div>
-      </section>
-      <section className="welcome-card">
-        <div className="welcome-copy">
-          <div className="welcome-overline"><span className="tiny-sparkle"><Sparkles size={14} /></span> 2027 ÜÇÜN NİYYƏTİN</div>
-          <h2>Özün üçün yer aç.<br /><em>Qalanı addım-addım gələcək.</em></h2>
-          <p>Bu günün planı mükəmməl olmaq deyil — vacib olanı seçməkdir.</p>
-          <button className="text-link" onClick={() => onNavigate('directions')}>İstiqamətlərinə bax <ChevronRight size={16} /></button>
-        </div>
-        <div className="welcome-art" aria-hidden="true">
-          <div className="sun-disc" />
-          <div className="hill hill-back" />
-          <div className="hill hill-front" />
-          <span className="art-stem stem-one" />
-          <span className="art-stem stem-two" />
-          <span className="art-leaf leaf-one" />
-          <span className="art-leaf leaf-two" />
-        </div>
-        <div className="welcome-note"><span>✳</span> Tələsmədən də irəliləmək olar.</div>
-      </section>
-
+      <div className="quote-strip"><Sparkles size={14} /><span>“Tələsmədən də irəliləmək olar.”</span><small>Bu günün xatırlatması</small></div>
+      <ReadinessCard
+        averageProgress={averageProgress}
+        completed={data.goals.filter((goal) => goal.status === 'done').length}
+        total={data.goals.length}
+      />
       <section className="stats-grid" aria-label="Planın icmalı">
         <article className="stat-card">
           <div className="stat-top"><span>Məqsəd balları</span><span className="stat-icon sage-icon"><Target size={17} /></span></div>
@@ -685,17 +709,18 @@ function TodayPage({
           <p className="panel-intro">Vacib olanı seç, qalanını öz ritmində tamamla.</p>
           <div className="focus-list">
             {prioritizedTasks.length ? prioritizedTasks.map((task) => (
-              <article className="focus-item" key={task.id}>
-                <div className="focus-item-heading">
-                  <div><span className="focus-kind">Tapşırıq · prioritet {task.priority}</span><h3>{task.title}</h3></div>
-                  <ProgressControls
-                    label={task.title}
-                    status={task.status}
-                    progress={task.progress}
-                    onCycle={() => onToggleTask(task.id)}
-                    onProgress={(progress) => onSetTaskProgress(task.id, progress)}
+              <article className={`daily-task-row${task.done ? ' completed' : ''}`} key={task.id}>
+                <label className="daily-task-check">
+                  <input
+                    type="checkbox"
+                    checked={task.done}
+                    onChange={(event) => onSetTaskProgress(task.id, event.target.checked ? 100 : 0)}
+                    aria-label={`${task.title} tapşırığını ${task.done ? 'tamamlanmayıb' : 'tamamlanıb'} kimi qeyd et`}
                   />
-                </div>
+                  <span aria-hidden="true"><Check size={13} /></span>
+                </label>
+                <span className="daily-task-title">{task.title}</span>
+                <span className="daily-task-priority">P{task.priority}</span>
               </article>
             )) : (
               <div className="empty-state compact-empty">
@@ -712,15 +737,21 @@ function TodayPage({
         <article className="panel goals-panel">
           <div className="panel-heading">
             <div><p className="eyebrow">ÇƏKİLİ PRIORİTETLƏR</p><h2>Məqsədlər</h2></div>
-            <button className="icon-link" onClick={() => onNavigate('directions')} aria-label="İstiqamətlərə bax"><MoreHorizontal size={20} /></button>
+            <button className="icon-link" onClick={onNavigateToPillars} aria-label="İstiqamətləri idarə et"><MoreHorizontal size={20} /></button>
           </div>
           <div className="focus-list">
             {prioritizedGoals.length ? prioritizedGoals.map((goal) => {
               const pillar = data.pillars.find((item) => item.id === goal.pillarId)
               return (
-                <article className="focus-item" key={goal.id}>
+                <article className={`focus-item goal-row ${pillar?.color ?? 'sage'}`} key={goal.id}>
                   <div className="focus-item-heading">
-                    <div><span className="focus-kind">{pillar?.name ?? 'İstiqamət göstərilməyib'} · {goal.weight} bal</span><h3>{goal.title}</h3></div>
+                    <div className="goal-row-title">
+                      <div className="goal-row-meta">
+                        <span className={`pillar-badge ${pillar?.color ?? 'sage'}`}>{pillar?.name ?? 'İstiqamət göstərilməyib'}</span>
+                        <span className="goal-weight-pill">{goal.weight} bal</span>
+                      </div>
+                      <h3>{goal.title}</h3>
+                    </div>
                     <div className="item-actions">
                       <button className="icon-link" onClick={() => onEditGoal(goal)} aria-label={`${goal.title} məqsədini redaktə et`}><Pencil size={14} /></button>
                       <button className="icon-link danger-link" onClick={() => onDeleteGoal(goal.id)} aria-label={`${goal.title} məqsədini sil`}><Trash2 size={14} /></button>
@@ -745,10 +776,40 @@ function TodayPage({
               </div>
             )}
           </div>
-          <button className="panel-footer-link" onClick={() => onNavigate('quarterly')}>Rüblük plana keç <ChevronRight size={15} /></button>
+          <button className="panel-footer-link" onClick={() => onNavigate('annual')}>İllik plana keç <ChevronRight size={15} /></button>
         </article>
       </section>
     </>
+  )
+}
+
+function ReadinessCard({ averageProgress, completed, total }: {
+  averageProgress: number
+  completed: number
+  total: number
+}) {
+  return (
+    <section className="readiness-card" aria-label="Ümumi 2027 Hazırlıq Balı">
+      <div className="readiness-copy">
+        <p className="eyebrow">ÜMUMİ 2027 HAZIRLIQ BALI (%)</p>
+        <strong>{averageProgress}<span>%</span></strong>
+        <p>Pillarlara və məqsəd ballarına əsaslanan çəkili irəliləyiş.</p>
+      </div>
+      <div className="readiness-visual">
+        <div
+          className="readiness-ring"
+          role="progressbar"
+          aria-label="Ümumi 2027 Hazırlıq Balı"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={averageProgress}
+          style={{ '--readiness-progress': `${averageProgress * 3.6}deg` } as React.CSSProperties}
+        >
+          <span>{averageProgress}%</span>
+        </div>
+        <span>{completed} / {total} məqsəd tamamlanıb</span>
+      </div>
+    </section>
   )
 }
 
@@ -776,6 +837,191 @@ function StatusToggle({ status, onCycle }: { status: GoalStatus; onCycle: () => 
         <span />
         {STATUS_LABELS[status]}
     </button>
+  )
+}
+
+function AnnualPage({
+  section,
+  onSelectSection,
+  data,
+  averageProgress,
+  quarterlyMetrics,
+  pillarMetrics,
+  onOpenPillars,
+  onOpenQuarterly,
+  onAddGoal,
+  onEditGoal,
+  onDeleteGoal,
+  onCycleGoalStatus,
+  onSetGoalProgress,
+  onAddPillar,
+  onEditPillar,
+  onDeletePillar,
+  onBalanceWeights,
+  onAddGoalToPillar,
+}: {
+  section: 'overview' | 'pillars'
+  onSelectSection: (section: 'overview' | 'pillars') => void
+  data: PlannerData
+  averageProgress: number
+  quarterlyMetrics: ReturnType<typeof calculateQuarterlyMetrics>
+  pillarMetrics: ReturnType<typeof calculatePillarMetrics>
+  onOpenPillars: () => void
+  onOpenQuarterly: (quarter?: number) => void
+  onAddGoal: () => void
+  onEditGoal: (goal: Goal) => void
+  onDeleteGoal: (goalId: string) => void
+  onCycleGoalStatus: (goalId: string) => void
+  onSetGoalProgress: (goalId: string, progress: number) => void
+  onAddPillar: () => void
+  onEditPillar: (pillar: Pillar) => void
+  onDeletePillar: (pillar: Pillar) => void
+  onBalanceWeights: () => void
+  onAddGoalToPillar: (pillarId: string) => void
+}) {
+  return (
+    <div className="annual-page">
+      <div className="annual-subtabs" role="tablist" aria-label="İllik plan bölmələri">
+        <button
+          role="tab"
+          aria-selected={section === 'overview'}
+          className={section === 'overview' ? 'selected' : ''}
+          onClick={() => onSelectSection('overview')}
+        >
+          İllik İcmal
+        </button>
+        <button
+          role="tab"
+          aria-selected={section === 'pillars'}
+          className={section === 'pillars' ? 'selected' : ''}
+          onClick={() => onSelectSection('pillars')}
+        >
+          İstiqamətlər
+        </button>
+      </div>
+      {section === 'overview' ? (
+        <AnnualOverview
+          data={data}
+          averageProgress={averageProgress}
+          quarterlyMetrics={quarterlyMetrics}
+          pillarMetrics={pillarMetrics}
+          onOpenPillars={onOpenPillars}
+          onOpenQuarterly={onOpenQuarterly}
+          onAddGoal={onAddGoal}
+          onEditGoal={onEditGoal}
+          onDeleteGoal={onDeleteGoal}
+          onCycleGoalStatus={onCycleGoalStatus}
+        />
+      ) : (
+        <DirectionsPage
+          data={data}
+          pillarMetrics={pillarMetrics}
+          onAddPillar={onAddPillar}
+          onEditPillar={onEditPillar}
+          onDeletePillar={onDeletePillar}
+          onBalanceWeights={onBalanceWeights}
+          onAddGoal={onAddGoalToPillar}
+          onEditGoal={onEditGoal}
+          onDeleteGoal={onDeleteGoal}
+          onCycleGoalStatus={onCycleGoalStatus}
+          onSetGoalProgress={onSetGoalProgress}
+        />
+      )}
+    </div>
+  )
+}
+
+function AnnualOverview({
+  data,
+  averageProgress,
+  quarterlyMetrics,
+  pillarMetrics,
+  onOpenPillars,
+  onOpenQuarterly,
+  onAddGoal,
+  onEditGoal,
+  onDeleteGoal,
+  onCycleGoalStatus,
+}: {
+  data: PlannerData
+  averageProgress: number
+  quarterlyMetrics: ReturnType<typeof calculateQuarterlyMetrics>
+  pillarMetrics: ReturnType<typeof calculatePillarMetrics>
+  onOpenPillars: () => void
+  onOpenQuarterly: (quarter?: number) => void
+  onAddGoal: () => void
+  onEditGoal: (goal: Goal) => void
+  onDeleteGoal: (goalId: string) => void
+  onCycleGoalStatus: (goalId: string) => void
+}) {
+  const quarterLabels = ['Yan–Mar', 'Apr–İyn', 'İyl–Sen', 'Okt–Dek']
+  const goals = [...data.goals].sort((first, second) => second.weight - first.weight)
+  return (
+    <>
+      <PageHeading eyebrow="2027 · İLLİK PLAN" title="İllik xəritə" subtitle="Hazırlıq balına, rüblərə və əsas məqsədlərinə bir yerdən bax.">
+        <button className="primary-button" onClick={onAddGoal}><Plus size={15} /> Yeni məqsəd</button>
+      </PageHeading>
+      <ReadinessCard averageProgress={averageProgress} completed={data.goals.filter((goal) => goal.status === 'done').length} total={data.goals.length} />
+      <section className="stats-grid annual-stats" aria-label="İllik göstəricilər">
+        <article className="stat-card"><span className="stat-top">Məqsəd balları</span><strong className="stat-number">{data.goals.reduce((sum, goal) => sum + goal.weight, 0)}<small> bal</small></strong><span className="stat-foot">2027 üçün ümumi çəki</span></article>
+        <article className="stat-card"><span className="stat-top">Məqsədlər</span><strong className="stat-number">{data.goals.length}<small> məqsəd</small></strong><span className="stat-foot">{data.goals.filter((goal) => goal.status === 'in_progress').length} məqsəd davam edir</span></article>
+        <article className="stat-card"><span className="stat-top">İstiqamətlər</span><strong className="stat-number">{data.pillars.length}<small> istiqamət</small></strong><button className="annual-inline-link" onClick={onOpenPillars}>İdarə et <ChevronRight size={13} /></button></article>
+      </section>
+      <section className="annual-quarter-section">
+        <div className="annual-section-heading">
+          <div><p className="eyebrow">İLİN MƏRHƏLƏLƏRİ</p><h2>Rüblər</h2></div>
+          <button className="text-link" onClick={() => onOpenQuarterly()}>Rüblük plana bax <ChevronRight size={15} /></button>
+        </div>
+        <div className="annual-quarter-grid">
+          {quarterlyMetrics.map((metric, index) => (
+            <button className={`annual-quarter-card q${metric.quarter}`} key={metric.quarter} onClick={() => onOpenQuarterly(metric.quarter)}>
+              <span><strong>Q{metric.quarter}</strong><small>{quarterLabels[index]}</small></span>
+              <strong>{metric.completion}%</strong>
+              <small>{metric.targetPoints} hədəf bal</small>
+              <span className="annual-quarter-track"><span style={{ width: `${metric.completion}%` }} /></span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="annual-pillar-section">
+        <div className="annual-section-heading">
+          <div><p className="eyebrow">BALANSLI İRƏLİLƏYİŞ</p><h2>İstiqamətlər üzrə</h2></div>
+          <button className="text-link" onClick={onOpenPillars}>Hamısını idarə et <ChevronRight size={15} /></button>
+        </div>
+        <div className="annual-pillar-list">
+          {pillarMetrics.map((pillar) => (
+            <div className={`annual-pillar-row ${data.pillars.find((item) => item.id === pillar.id)?.color ?? 'sage'}`} key={pillar.id}>
+              <span className="annual-pillar-name">{pillar.name}</span>
+              <span className="annual-pillar-track"><span style={{ width: `${pillar.completion}%` }} /></span>
+              <strong>{pillar.completion}%</strong>
+              <small>{pillar.weight}% çəki</small>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="annual-goals-section">
+        <div className="annual-section-heading">
+          <div><p className="eyebrow">İLLİK PRIORİTETLƏR</p><h2>Məqsədlər</h2></div>
+          <button className="quiet-button" onClick={onAddGoal}><Plus size={14} /> Məqsəd əlavə et</button>
+        </div>
+        {goals.length ? (
+          <div className="period-goal-list">
+            {goals.map((goal) => (
+              <PeriodGoalCard
+                key={goal.id}
+                goal={goal}
+                pillar={data.pillars.find((pillar) => pillar.id === goal.pillarId)}
+                onCycleStatus={() => onCycleGoalStatus(goal.id)}
+                onEdit={() => onEditGoal(goal)}
+                onDelete={() => onDeleteGoal(goal.id)}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state period-empty"><Target size={24} /><h2>Hələlik məqsəd yoxdur</h2><p>İllik planını yeni məqsədlərlə qur.</p><button className="primary-button" onClick={onAddGoal}><Plus size={14} /> Yeni məqsəd</button></div>
+        )}
+      </section>
+    </>
   )
 }
 
@@ -808,7 +1054,7 @@ function DirectionsPage({
   const weightsValid = validatePillarWeights(data.pillars)
   return (
     <>
-      <PageHeading eyebrow="HƏYAT BALANSI" title="İstiqamətlərin" subtitle="Enerjini həyatının fərqli sahələri arasında bölüşdür." >
+      <PageHeading eyebrow="HƏYAT BALANSI" title="İstiqamətlər" subtitle="Enerjini həyatının fərqli sahələri arasında bölüşdür.">
         <button className="primary-button" onClick={onAddPillar}><Plus size={16} /> Yeni istiqamət</button>
       </PageHeading>
       <div className={`weight-summary${weightsValid ? ' weight-summary-valid' : ' weight-summary-invalid'}`}>
@@ -878,6 +1124,8 @@ function QuarterlyPage({
   goals,
   pillars,
   metrics,
+  selectedQuarter,
+  onSelectQuarter,
   onCycleGoalStatus,
   onEditGoal,
   onDeleteGoal,
@@ -885,16 +1133,17 @@ function QuarterlyPage({
   goals: Goal[]
   pillars: Pillar[]
   metrics: ReturnType<typeof calculateQuarterlyMetrics>
+  selectedQuarter: number
+  onSelectQuarter: (quarter: number) => void
   onCycleGoalStatus: (goalId: string) => void
   onEditGoal: (goal: Goal) => void
   onDeleteGoal: (goalId: string) => void
 }) {
-  const [selectedQuarter, setSelectedQuarter] = useState(1)
   const quarters = [
-    { name: 'Yeni başlanğıclar', months: 'Yan–Mar', tone: 'sage' },
-    { name: 'Təməl qurmaq', months: 'Apr–İyn', tone: 'clay' },
-    { name: 'Böyümək və kəşf', months: 'İyl–Sen', tone: 'gold' },
-    { name: 'Yekunlaşdırmaq', months: 'Okt–Dek', tone: 'blue' },
+    { name: 'Yeni başlanğıclar', months: 'Yan–Mar', tone: 'q1' },
+    { name: 'Təməl qurmaq', months: 'Apr–İyn', tone: 'q2' },
+    { name: 'Böyümək və kəşf', months: 'İyl–Sen', tone: 'q3' },
+    { name: 'Yekunlaşdırmaq', months: 'Okt–Dek', tone: 'q4' },
   ]
   const selectedMetric = metrics[selectedQuarter - 1]
   const quarterGoals = goals
@@ -910,7 +1159,7 @@ function QuarterlyPage({
             key={metric.quarter}
             role="tab"
             aria-selected={selectedQuarter === metric.quarter}
-            onClick={() => setSelectedQuarter(metric.quarter)}
+            onClick={() => onSelectQuarter(metric.quarter)}
           >
             <span className="quarter-tab-top"><strong>Q{metric.quarter}</strong><small>{quarters[index].months}</small></span>
             <span className="quarter-tab-bottom"><span>{metric.targetPoints} hədəf bal</span><strong>{metric.completion}%</strong></span>
@@ -918,7 +1167,7 @@ function QuarterlyPage({
           </button>
         ))}
       </section>
-      <section className="period-panel">
+      <section className={`period-panel quarter-panel q${selectedQuarter}`}>
         <div className="period-heading">
           <div>
             <p className="eyebrow">Q{selectedQuarter} · {quarters[selectedQuarter - 1].months}</p>
@@ -1046,7 +1295,7 @@ function PeriodGoalCard({ goal, pillar, onCycleStatus, onEdit, onDelete }: {
   onDelete: () => void
 }) {
   return (
-    <article className="period-goal-card">
+    <article className={`period-goal-card ${pillar?.color ?? 'sage'}`}>
       <div className="period-goal-top">
         <div>
           <span className={`pillar-badge ${pillar?.color ?? 'sage'}`}>{pillar?.name ?? 'İstiqamət göstərilməyib'}</span>
@@ -1079,11 +1328,13 @@ function formatWeekRange(week: ReturnType<typeof calculateWeeklyMetrics>[number]
   return `${formatWeekDate(week.startDate)} – ${formatWeekDate(week.endDate)}${endYear !== startYear ? ` ${endYear}` : ''}`
 }
 
-function WeeklyPage({ goals, pillars, metrics, onSetGoalProgress, onCreateGoal }: {
+function WeeklyPage({ goals, pillars, metrics, onSetGoalProgress, onEditGoal, onDeleteGoal, onCreateGoal }: {
   goals: Goal[]
   pillars: Pillar[]
   metrics: ReturnType<typeof calculateWeeklyMetrics>
   onSetGoalProgress: (goalId: string, progress: number) => void
+  onEditGoal: (goal: Goal) => void
+  onDeleteGoal: (goalId: string) => void
   onCreateGoal: (month: number) => void
 }) {
   const [selectedWeek, setSelectedWeek] = useState(() => {
@@ -1161,7 +1412,7 @@ function WeeklyPage({ goals, pillars, metrics, onSetGoalProgress, onCreateGoal }
               const checked = goal.progress === 100
               const weekPoints = weekGoalPoints.get(goal.id) ?? 0
               return (
-                <article className={`weekly-goal-card${checked ? ' completed' : ''}`} key={goal.id}>
+                <article className={`weekly-goal-card ${pillar?.color ?? 'sage'}${checked ? ' completed' : ''}`} key={goal.id}>
                   <div className="weekly-goal-main">
                     <label className="weekly-goal-check">
                       <input
@@ -1176,6 +1427,10 @@ function WeeklyPage({ goals, pillars, metrics, onSetGoalProgress, onCreateGoal }
                       <div className="weekly-goal-meta">
                         <span className={`pillar-badge ${pillar?.color ?? 'sage'}`}>{pillar?.name ?? 'İstiqamət göstərilməyib'}</span>
                         <span className="period-goal-points">{weekPoints.toFixed(2)} bal / həftə</span>
+                        <div className="item-actions">
+                          <button className="icon-link" onClick={() => onEditGoal(goal)} aria-label={`${goal.title} məqsədini redaktə et`}><Pencil size={13} /></button>
+                          <button className="icon-link danger-link" onClick={() => onDeleteGoal(goal.id)} aria-label={`${goal.title} məqsədini sil`}><Trash2 size={13} /></button>
+                        </div>
                       </div>
                       <h3>{goal.title}</h3>
                       {goal.description && <p>{goal.description}</p>}
@@ -1340,13 +1595,21 @@ function TaskModal({
               <div className="form-grid">
                 <label className="form-field">
                   <span>Rüb</span>
-                  <select value={quarter} onChange={(event) => setQuarter(Number(event.target.value))}>
+                  <select value={quarter} onChange={(event) => {
+                    const nextQuarter = Number(event.target.value)
+                    setQuarter(nextQuarter)
+                    if (Math.ceil(month / 3) !== nextQuarter) setMonth((nextQuarter - 1) * 3 + 1)
+                  }}>
                     {[1, 2, 3, 4].map((value) => <option value={value} key={value}>Q{value}</option>)}
                   </select>
                 </label>
                 <label className="form-field">
                   <span>Ay</span>
-                  <select value={month} onChange={(event) => setMonth(Number(event.target.value))}>
+                  <select value={month} onChange={(event) => {
+                    const nextMonth = Number(event.target.value)
+                    setMonth(nextMonth)
+                    setQuarter(Math.ceil(nextMonth / 3))
+                  }}>
                     {['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'İyun', 'İyul', 'Avqust', 'Sentyabr', 'Oktyabr', 'Noyabr', 'Dekabr'].map((name, index) => <option value={index + 1} key={name}>{name}</option>)}
                   </select>
                 </label>

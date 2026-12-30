@@ -2,7 +2,7 @@
 
 /**
  * @typedef {'todo' | 'in_progress' | 'done'} GoalStatus
- * @typedef {'dark' | 'light'} Theme
+ * @typedef {'midnight' | 'paper' | 'forest' | 'daylight'} Theme
  * @typedef {{
  *   id: string,
  *   name: string,
@@ -154,7 +154,7 @@ export const INITIAL_DATA = {
     { id: 'task-2', title: '20 dəqiqə öyrənməyə vaxt ayır', description: '', done: false, status: 'todo', progress: 0, priority: 2 },
     { id: 'task-3', title: 'Günün sonunda irəliləyişini yoxla', description: '', done: false, status: 'todo', progress: 0, priority: 1 },
   ],
-  theme: 'dark',
+  theme: 'midnight',
 }
 
 export const STORAGE_KEY = 'roadmap_2027_planner_v5_today'
