@@ -1,28 +1,3 @@
-:root {
-  --page: #0d1321;
-  --surface: #151d2e;
-  --surface-raised: #1c2940;
-  --surface-soft: #182338;
-  --ink: #c7d2e1;
-  --ink-strong: #e6edf3;
-  --muted: #a6b5ca;
-  --faint: #7d8ba3;
-  --line: rgba(190, 208, 230, 0.14);
-  --accent: #38bdf8;
-  --accent-strong: #7dd3fc;
-  --accent-ink: #071725;
-  --clay: #f59e8b;
-  --gold: #fbbf24;
-  --rose: #fda4af;
-  --blue: #60a5fa;
-  --quarter-q1: #60a5fa;
-  --quarter-q2: #4ade80;
-  --quarter-q3: #fbbf24;
-  --quarter-q4: #c4a7e7;
-  --shadow: 0 22px 64px rgba(0, 0, 0, 0.24);
-  color-scheme: dark;
-}
-
 html {
   background: var(--page);
   scroll-behavior: smooth;
@@ -2579,81 +2554,6 @@ button {
   }
 }
 
-:root[data-theme='paper'] {
-  --page: #f6f2ea;
-  --surface: #ffffff;
-  --surface-raised: #eee9df;
-  --surface-soft: #faf8f3;
-  --ink: #403b33;
-  --ink-strong: #26231d;
-  --muted: #5b554c;
-  --faint: #7b7164;
-  --line: rgba(59, 47, 32, 0.14);
-  --accent: #b45309;
-  --accent-strong: #92400e;
-  --accent-ink: #ffffff;
-  --clay: #3f6212;
-  --gold: #8a6b21;
-  --rose: #a34e58;
-  --blue: #476b78;
-  --quarter-q1: #2563eb;
-  --quarter-q2: #3f6212;
-  --quarter-q3: #a16207;
-  --quarter-q4: #7e22ce;
-  --shadow: 0 18px 52px rgba(71, 54, 27, 0.1);
-  color-scheme: light;
-}
-
-:root[data-theme='forest'] {
-  --page: #111916;
-  --surface: #1a2420;
-  --surface-raised: #24312b;
-  --surface-soft: #1e2924;
-  --ink: #c7d3cc;
-  --ink-strong: #e4ebe7;
-  --muted: #a7b5af;
-  --faint: #7f9188;
-  --line: rgba(194, 215, 202, 0.14);
-  --accent: #6ee7b7;
-  --accent-strong: #a7f3d0;
-  --accent-ink: #0d2018;
-  --clay: #d9a05b;
-  --gold: #d9a05b;
-  --rose: #dc9290;
-  --blue: #8bbdc5;
-  --quarter-q1: #8bbdc5;
-  --quarter-q2: #6ee7b7;
-  --quarter-q3: #d9a05b;
-  --quarter-q4: #c4a7e7;
-  --shadow: 0 22px 64px rgba(0, 0, 0, 0.24);
-  color-scheme: dark;
-}
-
-:root[data-theme='daylight'] {
-  --page: #f4f6f9;
-  --surface: #ffffff;
-  --surface-raised: #edf0f5;
-  --surface-soft: #f8f9fb;
-  --ink: #3f3f46;
-  --ink-strong: #18181b;
-  --muted: #52525b;
-  --faint: #71717a;
-  --line: rgba(39, 39, 42, 0.13);
-  --accent: #4f46e5;
-  --accent-strong: #4338ca;
-  --accent-ink: #ffffff;
-  --clay: #059669;
-  --gold: #a16207;
-  --rose: #be123c;
-  --blue: #4f46e5;
-  --quarter-q1: #4f46e5;
-  --quarter-q2: #059669;
-  --quarter-q3: #a16207;
-  --quarter-q4: #7e22ce;
-  --shadow: 0 18px 52px rgba(39, 39, 42, 0.08);
-  color-scheme: light;
-}
-
 .app-shell {
   padding: 0 clamp(14px, 2.5vw, 40px);
   background: var(--page);
@@ -2775,19 +2675,6 @@ button {
   color: var(--muted);
   font-size: 8px;
 }
-
-.theme-swatch {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-.theme-swatch.midnight { background: linear-gradient(135deg, #0d1321 50%, #38bdf8 50%); }
-.theme-swatch.paper { background: linear-gradient(135deg, #f6f2ea 50%, #b45309 50%); }
-.theme-swatch.forest { background: linear-gradient(135deg, #111916 50%, #6ee7b7 50%); }
-.theme-swatch.daylight { background: linear-gradient(135deg, #f4f6f9 50%, #4f46e5 50%); }
 
 .page-heading {
   min-height: unset;
@@ -3408,6 +3295,349 @@ button {
   .annual-section-heading .text-link {
     max-width: 120px;
     text-align: right;
+  }
+}
+
+.app-shell {
+  background: var(--bg-pattern), var(--page);
+}
+
+:root[data-design='paper'] .app-shell,
+:root[data-design='architecture'] .app-shell {
+  background-size: 28px 28px, 28px 28px, auto;
+}
+
+:root[data-design='tactile'] .app-shell {
+  background-size: 10px 10px, auto;
+}
+
+.app-shell :is(
+  .panel,
+  .planner-modal,
+  .streak-widget,
+  .pillar-card,
+  .quarter-card,
+  .month-card,
+  .readiness-card,
+  .period-panel,
+  .period-rail,
+  .week-summary-card,
+  .weekly-goal-card,
+  .period-goal-card,
+  .goal-row,
+  .annual-quarter-card,
+  .monthly-badges-section,
+  .monthly-badge
+) {
+  border: var(--card-border);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  -webkit-backdrop-filter: var(--card-backdrop-filter);
+  backdrop-filter: var(--card-backdrop-filter);
+}
+
+.app-shell :is(.goal-row, .weekly-goal-card, .period-goal-card) {
+  border-left: 4px solid var(--goal-accent, var(--accent));
+}
+
+.today-grid > .panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.bottom-dock {
+  border: var(--dock-border);
+  border-radius: var(--dock-radius);
+  background: var(--dock-background);
+  box-shadow: var(--dock-shadow);
+  -webkit-backdrop-filter: var(--dock-backdrop-filter);
+  backdrop-filter: var(--dock-backdrop-filter);
+}
+
+.theme-picker-trigger,
+.theme-menu,
+.theme-option,
+.action-button,
+.primary-button,
+.secondary-button,
+.balance-button,
+.modal-card {
+  border-radius: var(--button-radius);
+}
+
+.theme-menu {
+  width: min(376px, calc(100vw - 24px));
+  padding: 8px;
+  gap: 4px;
+  border: var(--card-border);
+  border-radius: var(--card-radius);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+  -webkit-backdrop-filter: var(--card-backdrop-filter);
+  backdrop-filter: var(--card-backdrop-filter);
+}
+
+.theme-option {
+  min-height: 59px;
+  padding: 7px;
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) auto;
+  gap: 10px;
+  border-color: transparent;
+}
+
+.theme-option-copy strong {
+  font-size: 11px;
+}
+
+.theme-option-copy small {
+  font-size: 9px;
+}
+
+.theme-preview {
+  width: 78px;
+  height: 44px;
+  padding: 6px;
+  display: grid;
+  align-content: space-between;
+  border: 1px solid var(--preview-line);
+  border-radius: var(--preview-radius);
+  background: var(--preview-page);
+  box-shadow: var(--preview-shadow);
+  overflow: hidden;
+}
+
+.theme-preview[data-design='midnight'] {
+  --preview-page: #0d1321;
+  --preview-surface: #151d2e;
+  --preview-line: rgba(255, 255, 255, 0.15);
+  --preview-accent: #38bdf8;
+  --preview-radius: 11px;
+  --preview-shadow: 0 3px 8px rgba(0, 0, 0, 0.22);
+}
+
+.theme-preview[data-design='paper'] {
+  --preview-page: #f5f0e6;
+  --preview-surface: #fffdf9;
+  --preview-line: rgba(75, 62, 45, 0.22);
+  --preview-accent: #b45309;
+  --preview-radius: 4px;
+  --preview-shadow: none;
+  background-image:
+    linear-gradient(rgba(114, 91, 58, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(114, 91, 58, 0.08) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+
+.theme-preview[data-design='architecture'] {
+  --preview-page: #121212;
+  --preview-surface: #1c1c1c;
+  --preview-line: rgba(229, 229, 229, 0.3);
+  --preview-accent: #f59e0b;
+  --preview-radius: 1px;
+  --preview-shadow: none;
+  background-image:
+    linear-gradient(rgba(245, 158, 11, 0.1) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(245, 158, 11, 0.1) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+
+.theme-preview[data-design='tactile'] {
+  --preview-page: #faf6ee;
+  --preview-surface: #ffffff;
+  --preview-line: #1a1a1a;
+  --preview-accent: #059669;
+  --preview-radius: 7px;
+  --preview-shadow: 2px 2px 0 #1a1a1a;
+  background-image: radial-gradient(rgba(26, 26, 26, 0.09) 0.6px, transparent 0.6px);
+  background-size: 7px 7px;
+}
+
+.theme-preview[data-design='forest'] {
+  --preview-page: #101916;
+  --preview-surface: #192420;
+  --preview-line: rgba(230, 236, 232, 0.12);
+  --preview-accent: #6ee7b7;
+  --preview-radius: 15px;
+  --preview-shadow: 0 4px 9px rgba(0, 0, 0, 0.28);
+}
+
+.theme-preview-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.theme-preview-heading i:first-child {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--preview-accent);
+}
+
+.theme-preview-heading i:last-child {
+  width: 29px;
+  height: 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--preview-surface) 55%, var(--preview-page));
+}
+
+.theme-preview-content {
+  display: grid;
+  gap: 3px;
+}
+
+.theme-preview-content i {
+  height: 5px;
+  border: 1px solid var(--preview-line);
+  border-left: 2px solid var(--preview-accent);
+  border-radius: max(1px, calc(var(--preview-radius) * 0.55));
+  background: var(--preview-surface);
+}
+
+.theme-preview-content i:last-child {
+  width: 72%;
+}
+
+.theme-preview-progress {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--preview-accent) 18%, var(--preview-page));
+}
+
+.theme-preview-progress i {
+  width: 64%;
+  height: 100%;
+  display: block;
+  background: var(--preview-accent);
+}
+
+.app-shell :is(.stat-number, .readiness-card strong, .progress-ring-item strong, .period-rail-progress, .annual-quarter-card > strong, .goal-weight-pill, .pillar-index, .pillar-card-footer strong, .week-summary-card strong, .badge-count) {
+  font-variant-numeric: tabular-nums;
+}
+
+.readiness-ring,
+.compact-progress-ring {
+  filter: var(--ring-filter);
+}
+
+:root[data-design='paper'] .app-shell :is(.goal-row, .weekly-goal-card, .period-goal-card) {
+  border-left-width: 5px;
+  background: #fffdf9;
+}
+
+:root[data-design='paper'] .app-shell .pillar-goal {
+  border-bottom: 1px solid var(--line);
+}
+
+:root[data-design='architecture'] .app-shell :is(.stat-number, .readiness-card strong, .progress-ring-item strong, .period-rail-progress, .annual-quarter-card > strong, .goal-weight-pill, .pillar-index, .pillar-card-footer strong, .week-summary-card strong, .badge-count) {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+}
+
+:root[data-design='architecture'] .app-shell .annual-quarter-card,
+:root[data-design='architecture'] .app-shell .pillar-card,
+:root[data-design='architecture'] .app-shell .period-panel {
+  position: relative;
+}
+
+:root[data-design='architecture'] .app-shell .annual-quarter-card[data-index]::after,
+:root[data-design='architecture'] .app-shell .quarter-panel[data-index]::after {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  color: var(--accent);
+  content: attr(data-index);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+}
+
+:root[data-design='architecture'] .app-shell .pillar-index {
+  border: 1px solid var(--line);
+  color: var(--accent);
+}
+
+:root[data-design='tactile'] button {
+  transition: transform 120ms ease, box-shadow 120ms ease, background-color 160ms ease;
+}
+
+:root[data-design='tactile'] button:active {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 #1a1a1a;
+}
+
+:root[data-design='tactile'] .app-shell :is(.pillar-badge, .goal-weight-pill, .status-pill, .period-rail-progress, .badge-count) {
+  border: 1px solid #1a1a1a;
+  border-radius: 999px;
+  font-weight: 650;
+}
+
+:root[data-design='tactile'] .app-shell :is(.eyebrow, .text-link, .panel-footer-link, .annual-inline-link, .mini-add-button, .icon-link) {
+  color: var(--accent-strong);
+}
+
+:root[data-design='tactile'] .app-shell :is(.pillar-badge.sage, .goal-row.sage .pillar-badge) {
+  color: var(--accent-strong);
+}
+
+:root[data-design='tactile'] .theme-preview {
+  border-width: 1px;
+}
+
+:root[data-design='forest'] .app-shell :is(.panel, .pillar-card, .period-panel, .period-rail, .monthly-badges-section, .readiness-card) {
+  padding: calc(18px + var(--card-space-extra));
+}
+
+:root[data-design='forest'] .app-shell :is(.goal-row, .weekly-goal-card, .period-goal-card) {
+  border-left-color: color-mix(in srgb, var(--accent) 55%, var(--surface));
+}
+
+:root[data-design='forest'] .topbar {
+  position: relative;
+  isolation: isolate;
+}
+
+:root[data-design='forest'] .topbar::after {
+  position: absolute;
+  z-index: -1;
+  top: 18px;
+  right: 8px;
+  width: 48px;
+  height: 28px;
+  background-image: radial-gradient(var(--accent) 1px, transparent 1px);
+  background-size: 8px 8px;
+  content: '';
+  opacity: 0.2;
+  pointer-events: none;
+}
+
+:root[data-design='midnight'] .app-shell :is(.panel, .pillar-card, .period-panel, .period-rail, .monthly-badges-section, .readiness-card, .goal-row, .weekly-goal-card, .period-goal-card, .monthly-badge) {
+  background-color: var(--surface);
+}
+
+@media (max-width: 560px) {
+  .theme-menu {
+    right: -4px;
+    width: min(360px, calc(100vw - 20px));
+  }
+
+  .theme-option {
+    grid-template-columns: 68px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .theme-preview {
+    width: 68px;
   }
 }
 

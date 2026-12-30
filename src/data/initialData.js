@@ -2,7 +2,7 @@
 
 /**
  * @typedef {'todo' | 'in_progress' | 'done'} GoalStatus
- * @typedef {'midnight' | 'paper' | 'forest' | 'daylight'} Theme
+ * @typedef {'midnight' | 'paper' | 'architecture' | 'tactile' | 'forest'} Theme
  * @typedef {{
  *   id: string,
  *   name: string,

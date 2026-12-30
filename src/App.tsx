@@ -43,8 +43,8 @@ import {
 import './App.css'
 
 type TabId = 'today' | 'weekly' | 'monthly' | 'quarterly' | 'annual'
-type Theme = 'midnight' | 'paper' | 'forest' | 'daylight'
-type LegacyTheme = 'dark' | 'light'
+type Theme = 'midnight' | 'paper' | 'architecture' | 'tactile' | 'forest'
+type LegacyTheme = 'dark' | 'light' | 'daylight'
 
 type Pillar = {
   id: string
@@ -113,10 +113,11 @@ const TABS: { id: TabId; label: string; icon: typeof CalendarDays }[] = [
 ]
 
 const THEME_OPTIONS: { id: Theme; label: string; description: string }[] = [
-  { id: 'midnight', label: 'Sakit Gecə', description: 'Dərin göy və yumşaq mavi' },
-  { id: 'paper', label: 'İsti Kağız', description: 'Krem kağız, gil və adaçayı' },
-  { id: 'forest', label: 'Meşə Sakitliyi', description: 'Şam yaşılı və sakit kəhrəba' },
-  { id: 'daylight', label: 'Minimal Açıq', description: 'Sərin ağ və zərif indiqo' },
+  { id: 'midnight', label: 'Sakit Gecə', description: 'Modern şüşə · dərin göy' },
+  { id: 'paper', label: 'İsti Kağız', description: 'Redaksiya dəftəri · krem' },
+  { id: 'architecture', label: 'Memarlıq', description: 'Kəskin bento · qrafit' },
+  { id: 'tactile', label: 'Neo-Tactile', description: 'Aydın kontur · yumşaq qum' },
+  { id: 'forest', label: 'Meşə Sakitliyi', description: 'Orqanik sakitlik · şam' },
 ]
 
 const MONTHLY_BADGE_THRESHOLD = 75
@@ -205,6 +206,8 @@ function isPlannerData(value: unknown): value is ImportablePlannerData {
       && candidate.unlockedBadges.every((month) => Number.isInteger(month) && month >= 1 && month <= 12)))
     && (candidate.theme === 'midnight'
       || candidate.theme === 'paper'
+      || candidate.theme === 'architecture'
+      || candidate.theme === 'tactile'
       || candidate.theme === 'forest'
       || candidate.theme === 'daylight'
       || candidate.theme === 'dark'
@@ -214,6 +217,7 @@ function isPlannerData(value: unknown): value is ImportablePlannerData {
 function normalizeTheme(theme: Theme | LegacyTheme): Theme {
   if (theme === 'dark') return 'midnight'
   if (theme === 'light') return 'paper'
+  if (theme === 'daylight') return 'tactile'
   return theme
 }
 
@@ -364,7 +368,7 @@ function App() {
   const [confirmation, setConfirmation] = useState<'restore' | 'clear' | null>(null)
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
+    document.documentElement.dataset.design = theme
   }, [theme])
 
   useEffect(() => {
@@ -644,7 +648,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell" data-theme={theme}>
+    <div className="app-shell">
       <header className="topbar">
         <a className="brand" href="#main" aria-label="Yol Xəritəsi — ana səhifə" onClick={() => setActiveTab('today')}>
           <span className="brand-mark"><Compass size={20} strokeWidth={1.7} /></span>
@@ -676,13 +680,14 @@ function App() {
               onClick={() => setThemeMenuOpen((open) => !open)}
               aria-haspopup="true"
               aria-expanded={themeMenuOpen}
+              aria-label="Dizayn sistemi seç"
             >
               <Palette size={16} />
-              <span>Tema / Dizayn</span>
+              <span>Dizayn sistemi</span>
               <ChevronRight className={themeMenuOpen ? 'theme-chevron expanded' : 'theme-chevron'} size={13} />
             </button>
             {themeMenuOpen && (
-              <div className="theme-menu" role="group" aria-label="Tema / Dizayn seçici">
+              <div className="theme-menu" role="group" aria-label="Dizayn sistemi seçici">
                 {THEME_OPTIONS.map((option) => (
                   <button
                     className={`theme-option${theme === option.id ? ' selected' : ''}`}
@@ -690,7 +695,11 @@ function App() {
                     aria-pressed={theme === option.id}
                     onClick={() => selectTheme(option.id)}
                   >
-                    <span className={`theme-swatch ${option.id}`} />
+                    <span className="theme-preview" data-design={option.id} aria-hidden="true">
+                      <span className="theme-preview-heading"><i /><i /></span>
+                      <span className="theme-preview-content"><i /><i /></span>
+                      <span className="theme-preview-progress"><i /></span>
+                    </span>
                     <span className="theme-option-copy"><strong>{option.label}</strong><small>{option.description}</small></span>
                     {theme === option.id && <Check size={15} />}
                   </button>
@@ -1434,7 +1443,7 @@ function AnnualOverview({
         </div>
         <div className="annual-quarter-grid">
           {quarterlyMetrics.map((metric, index) => (
-            <button className={`annual-quarter-card q${metric.quarter}`} key={metric.quarter} onClick={() => onOpenQuarterly(metric.quarter)}>
+            <button className={`annual-quarter-card q${metric.quarter}`} data-index={`Q${metric.quarter}`} key={metric.quarter} onClick={() => onOpenQuarterly(metric.quarter)}>
               <span><strong>Q{metric.quarter}</strong><small>{quarterLabels[index]}</small></span>
               <strong>{metric.completion}%</strong>
               <small>{metric.targetPoints} hədəf bal</small>
@@ -1719,7 +1728,7 @@ function QuarterlyPage({
           </button>
         ))}
       </section>
-      <section className={`period-panel quarter-panel q${selectedQuarter}`}>
+      <section className={`period-panel quarter-panel q${selectedQuarter}`} data-index={`Q${selectedQuarter}`}>
         <div className="period-heading">
           <div>
             <p className="eyebrow">Q{selectedQuarter} · {quarters[selectedQuarter - 1].months}</p>

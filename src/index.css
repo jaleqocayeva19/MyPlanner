@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  font-family: 'Inter', 'Segoe UI', sans-serif;
+  font-family: var(--font-body);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -9,17 +9,235 @@
   font-optical-sizing: auto;
   font-feature-settings: 'ss01' on;
   font-weight: 400;
-  background: #0f1419;
+  color-scheme: dark;
+
+  --page: #0d1321;
+  --surface: rgba(21, 29, 46, 0.82);
+  --surface-raised: rgba(28, 41, 64, 0.92);
+  --surface-soft: rgba(24, 35, 56, 0.88);
+  --ink: #c7d2e1;
+  --ink-strong: #e6edf3;
+  --muted: #a6b5ca;
+  --faint: #7d8ba3;
+  --line: rgba(230, 237, 243, 0.08);
+  --accent: #38bdf8;
+  --accent-strong: #7dd3fc;
+  --accent-ink: #071725;
+  --clay: #f59e8b;
+  --gold: #fbbf24;
+  --rose: #fda4af;
+  --blue: #60a5fa;
+  --quarter-q1: #60a5fa;
+  --quarter-q2: #4ade80;
+  --quarter-q3: #fbbf24;
+  --quarter-q4: #c4a7e7;
+  --shadow: 0 22px 64px rgba(0, 0, 0, 0.24);
+  --card-radius: 16px;
+  --card-border: 1px solid var(--line);
+  --card-shadow: 0 16px 42px rgba(0, 0, 0, 0.16);
+  --card-backdrop-filter: blur(14px);
+  --font-body: 'Inter', 'Segoe UI', sans-serif;
+  --font-heading: 'Inter', 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
+  --bg-pattern: radial-gradient(ellipse at 50% -20%, rgba(56, 189, 248, 0.06), transparent 48%);
+  --dock-radius: 20px;
+  --dock-border: 1px solid rgba(255, 255, 255, 0.08);
+  --dock-background: rgba(21, 29, 46, 0.78);
+  --dock-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+  --dock-backdrop-filter: blur(20px);
+  --button-radius: 10px;
+  --ring-glow: 0 0 20px rgba(56, 189, 248, 0.18);
+  --ring-filter: drop-shadow(0 0 9px rgba(56, 189, 248, 0.2));
+  --card-space-extra: 0px;
+}
+
+:root[data-design='paper'] {
+  color-scheme: light;
+  --page: #f5f0e6;
+  --surface: #fffdf9;
+  --surface-raised: #eee8dc;
+  --surface-soft: #faf7f0;
+  --ink: #454037;
+  --ink-strong: #26231d;
+  --muted: #5d574e;
+  --faint: #756e63;
+  --line: rgba(75, 62, 45, 0.2);
+  --accent: #b45309;
+  --accent-strong: #92400e;
+  --accent-ink: #ffffff;
+  --clay: #3f6212;
+  --gold: #8a6b21;
+  --rose: #a34e58;
+  --blue: #476b78;
+  --quarter-q1: #2563eb;
+  --quarter-q2: #3f6212;
+  --quarter-q3: #a16207;
+  --quarter-q4: #7e22ce;
+  --shadow: 0 12px 32px rgba(71, 54, 27, 0.08);
+  --card-radius: 6px;
+  --card-border: 1px solid var(--line);
+  --card-shadow: none;
+  --card-backdrop-filter: none;
+  --font-heading: Georgia, 'Times New Roman', serif;
+  --bg-pattern:
+    linear-gradient(rgba(114, 91, 58, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(114, 91, 58, 0.035) 1px, transparent 1px);
+  --dock-radius: 10px;
+  --dock-border: 1px solid var(--line);
+  --dock-background: rgba(255, 253, 249, 0.97);
+  --dock-shadow: 0 8px 22px rgba(71, 54, 27, 0.1);
+  --dock-backdrop-filter: none;
+  --button-radius: 6px;
+  --ring-glow: none;
+  --ring-filter: none;
+  --card-space-extra: 0px;
+}
+
+:root[data-design='architecture'] {
+  color-scheme: dark;
+  --page: #121212;
+  --surface: #1c1c1c;
+  --surface-raised: #282828;
+  --surface-soft: #222222;
+  --ink: #c9c9c9;
+  --ink-strong: #e5e5e5;
+  --muted: #b5b5b5;
+  --faint: #929292;
+  --line: rgba(229, 229, 229, 0.2);
+  --accent: #f59e0b;
+  --accent-strong: #fbbf24;
+  --accent-ink: #17110a;
+  --clay: #d4a373;
+  --gold: #fbbf24;
+  --rose: #fda4af;
+  --blue: #93c5fd;
+  --quarter-q1: #93c5fd;
+  --quarter-q2: #86efac;
+  --quarter-q3: #f59e0b;
+  --quarter-q4: #c4b5fd;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+  --card-radius: 2px;
+  --card-border: 1px solid rgba(229, 229, 229, 0.24);
+  --card-shadow: none;
+  --card-backdrop-filter: none;
+  --font-heading: 'Inter', 'Segoe UI', sans-serif;
+  --bg-pattern:
+    linear-gradient(rgba(245, 158, 11, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(245, 158, 11, 0.035) 1px, transparent 1px);
+  --dock-radius: 3px;
+  --dock-border: 1px solid var(--line);
+  --dock-background: #1c1c1c;
+  --dock-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+  --dock-backdrop-filter: none;
+  --button-radius: 2px;
+  --ring-glow: 0 0 14px rgba(245, 158, 11, 0.16);
+  --ring-filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.16));
+  --card-space-extra: 0px;
+}
+
+:root[data-design='tactile'] {
+  color-scheme: light;
+  --page: #faf6ee;
+  --surface: #ffffff;
+  --surface-raised: #f2ecdf;
+  --surface-soft: #fffdf8;
+  --ink: #34312b;
+  --ink-strong: #1a1a1a;
+  --muted: #55524c;
+  --faint: #746f66;
+  --line: #1a1a1a;
+  --accent: #059669;
+  --accent-strong: #047857;
+  --accent-ink: #07130f;
+  --clay: #2563eb;
+  --gold: #a16207;
+  --rose: #be123c;
+  --blue: #2563eb;
+  --quarter-q1: #2563eb;
+  --quarter-q2: #047857;
+  --quarter-q3: #a16207;
+  --quarter-q4: #7e22ce;
+  --shadow: 4px 4px 0 #1a1a1a;
+  --card-radius: 10px;
+  --card-border: 2px solid #1a1a1a;
+  --card-shadow: 4px 4px 0 #1a1a1a;
+  --card-backdrop-filter: none;
+  --bg-pattern: radial-gradient(rgba(26, 26, 26, 0.035) 0.7px, transparent 0.7px);
+  --dock-radius: 16px;
+  --dock-border: 2px solid #1a1a1a;
+  --dock-background: #ffffff;
+  --dock-shadow: 4px 4px 0 #1a1a1a;
+  --dock-backdrop-filter: none;
+  --button-radius: 10px;
+  --ring-glow: 3px 3px 0 rgba(26, 26, 26, 0.2);
+  --ring-filter: none;
+  --card-space-extra: 0px;
+}
+
+:root[data-design='forest'] {
+  color-scheme: dark;
+  --page: #101916;
+  --surface: #192420;
+  --surface-raised: #24312b;
+  --surface-soft: #1e2924;
+  --ink: #cbd7d0;
+  --ink-strong: #e6ece8;
+  --muted: #b1bdb6;
+  --faint: #87958d;
+  --line: rgba(230, 236, 232, 0.08);
+  --accent: #6ee7b7;
+  --accent-strong: #a7f3d0;
+  --accent-ink: #0d2018;
+  --clay: #d4a373;
+  --gold: #d4a373;
+  --rose: #dc9290;
+  --blue: #8bbdc5;
+  --quarter-q1: #8bbdc5;
+  --quarter-q2: #6ee7b7;
+  --quarter-q3: #d4a373;
+  --quarter-q4: #c4a7e7;
+  --shadow: 0 22px 64px rgba(0, 0, 0, 0.24);
+  --card-radius: 28px;
+  --card-border: 0 solid transparent;
+  --card-shadow: 0 18px 48px rgba(0, 0, 0, 0.2);
+  --card-backdrop-filter: none;
+  --bg-pattern: radial-gradient(ellipse at 50% -20%, rgba(110, 231, 183, 0.035), transparent 50%);
+  --dock-radius: 30px;
+  --dock-border: 0 solid transparent;
+  --dock-background: rgba(25, 36, 32, 0.96);
+  --dock-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
+  --dock-backdrop-filter: blur(12px);
+  --button-radius: 18px;
+  --ring-glow: 0 0 16px rgba(110, 231, 183, 0.12);
+  --ring-filter: none;
+  --card-space-extra: 6px;
 }
 
 * {
   box-sizing: border-box;
 }
 
+html {
+  min-height: 100%;
+  background: var(--page);
+  scroll-behavior: smooth;
+}
+
 body {
-  margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  margin: 0;
+  color: var(--ink);
+  background: var(--page);
+  font-family: var(--font-body);
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-heading);
 }
 
 button,
@@ -33,10 +251,10 @@ button {
 
 button:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-strong);
   outline-offset: 3px;
 }
 
 ::selection {
-  background: rgba(154, 173, 143, 0.32);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
