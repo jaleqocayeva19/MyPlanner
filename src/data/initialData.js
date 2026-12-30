@@ -25,7 +25,8 @@
  * @typedef {{
  *   pillars: Pillar[],
  *   goals: Goal[],
- *   tasks: { id: string, title: string, description: string, done: boolean, status: GoalStatus, progress: number, priority: number }[],
+ *   tasks: { id: string, title: string, description: string, done: boolean, status: GoalStatus, progress: number, priority: number, week?: number }[],
+ *   periodWeights: { months: Record<string, Record<string, number>>, quarters: Record<string, Record<string, number>> },
  *   theme: Theme
  * }} PlannerData
  */
@@ -154,6 +155,7 @@ export const INITIAL_DATA = {
     { id: 'task-2', title: '20 dəqiqə öyrənməyə vaxt ayır', description: '', done: false, status: 'todo', progress: 0, priority: 2 },
     { id: 'task-3', title: 'Günün sonunda irəliləyişini yoxla', description: '', done: false, status: 'todo', progress: 0, priority: 1 },
   ],
+  periodWeights: { months: {}, quarters: {} },
   theme: 'midnight',
 }
 

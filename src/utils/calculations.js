@@ -9,6 +9,7 @@
  *   weight: number,
  *   progress: number
  * }} WeightedGoal
+ * @typedef {Record<string, Record<string, number>>} PeriodWeightMap
  * @typedef {{ id: string, name: string, weight: number }} WeightedPillar
  * @typedef {{
  *   completion: number,
@@ -98,31 +99,43 @@ export function calculateOverallReadiness(pillars, goals) {
  * @param {WeightedGoal[]} goals
  * @param {'quarter' | 'month'} field
  * @param {number} period
+ * @param {PeriodWeightMap} periodWeights
  * @returns {CompletionMetrics}
  */
-function calculatePeriodCompletion(goals, field, period) {
-  return getCompletionMetrics(goals.filter((goal) => goal[field] === period))
+function calculatePeriodCompletion(goals, field, period, periodWeights = {}) {
+  const weightsForPeriod = periodWeights[String(period)] ?? {}
+  const periodGoals = goals
+    .filter((goal) => goal[field] === period || Object.prototype.hasOwnProperty.call(weightsForPeriod, goal.id))
+    .map((goal) => ({
+      ...goal,
+      weight: Object.prototype.hasOwnProperty.call(weightsForPeriod, goal.id)
+        ? weightsForPeriod[goal.id]
+        : Math.min(100, Math.max(0, goal.weight)),
+    }))
+  return getCompletionMetrics(periodGoals)
 }
 
 /**
  * @param {WeightedGoal[]} goals
+ * @param {PeriodWeightMap} [periodWeights]
  * @returns {(CompletionMetrics & { quarter: number })[]}
  */
-export function calculateQuarterlyMetrics(goals) {
+export function calculateQuarterlyMetrics(goals, periodWeights = {}) {
   return Array.from({ length: 4 }, (_, index) => {
     const quarter = index + 1
-    return { quarter, ...calculatePeriodCompletion(goals, 'quarter', quarter) }
+    return { quarter, ...calculatePeriodCompletion(goals, 'quarter', quarter, periodWeights) }
   })
 }
 
 /**
  * @param {WeightedGoal[]} goals
+ * @param {PeriodWeightMap} [periodWeights]
  * @returns {(CompletionMetrics & { month: number })[]}
  */
-export function calculateMonthlyMetrics(goals) {
+export function calculateMonthlyMetrics(goals, periodWeights = {}) {
   return Array.from({ length: 12 }, (_, index) => {
     const month = index + 1
-    return { month, ...calculatePeriodCompletion(goals, 'month', month) }
+    return { month, ...calculatePeriodCompletion(goals, 'month', month, periodWeights) }
   })
 }
 
@@ -199,13 +212,14 @@ export function calculateWeeklyMetrics(goals, year = 2027) {
  * @param {WeightedPillar[]} pillars
  * @param {WeightedGoal[]} goals
  * @param {number} [year]
+ * @param {{ months?: PeriodWeightMap, quarters?: PeriodWeightMap }} [periodWeights]
  */
-export function calculatePlannerMetrics(pillars, goals, year = 2027) {
+export function calculatePlannerMetrics(pillars, goals, year = 2027, periodWeights = {}) {
   return {
     overallReadiness: calculateOverallReadiness(pillars, goals),
     pillars: calculatePillarMetrics(pillars, goals),
-    quarterly: calculateQuarterlyMetrics(goals),
-    monthly: calculateMonthlyMetrics(goals),
+    quarterly: calculateQuarterlyMetrics(goals, periodWeights.quarters),
+    monthly: calculateMonthlyMetrics(goals, periodWeights.months),
     weekly: calculateWeeklyMetrics(goals, year),
     pillarWeightsValid: validatePillarWeights(pillars),
   }

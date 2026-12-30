@@ -71,16 +71,24 @@ type PlannerTask = {
   status: GoalStatus
   progress: number
   priority: number
+  week?: number
 }
+
+type PeriodWeightMap = Record<string, Record<string, number>>
+type PeriodWeights = { months: PeriodWeightMap; quarters: PeriodWeightMap }
 
 type PlannerData = {
   pillars: Pillar[]
   goals: Goal[]
   tasks: PlannerTask[]
+  periodWeights: PeriodWeights
   theme: Theme
 }
 
-type ImportablePlannerData = Omit<PlannerData, 'theme'> & { theme: Theme | LegacyTheme }
+type ImportablePlannerData = Omit<PlannerData, 'theme' | 'periodWeights'> & {
+  theme: Theme | LegacyTheme
+  periodWeights?: PeriodWeights
+}
 
 const TABS: { id: TabId; label: string; icon: typeof CalendarDays }[] = [
   { id: 'today', label: 'Bu gün', icon: Sun },
@@ -106,6 +114,22 @@ const PILLAR_ICONS: Record<string, typeof Compass> = {
   compass: Compass,
   leaf: Leaf,
   sparkles: Sparkles,
+}
+
+function isPeriodWeightMap(value: unknown, maxPeriod: number): value is PeriodWeightMap {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.entries(value).every(([period, weights]) => {
+    if (!Number.isInteger(Number(period)) || Number(period) < 1 || Number(period) > maxPeriod) return false
+    if (!weights || typeof weights !== 'object' || Array.isArray(weights)) return false
+    return Object.entries(weights).every(([goalId, weight]) =>
+      goalId.length > 0 && Number.isFinite(weight) && Number(weight) >= 0 && Number(weight) <= 100)
+  })
+}
+
+function isPeriodWeights(value: unknown): value is PeriodWeights {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const weights = value as Record<string, unknown>
+  return isPeriodWeightMap(weights.months, 12) && isPeriodWeightMap(weights.quarters, 4)
 }
 
 function isPlannerData(value: unknown): value is ImportablePlannerData {
@@ -146,7 +170,9 @@ function isPlannerData(value: unknown): value is ImportablePlannerData {
       && (item.description === undefined || typeof item.description === 'string')
       && (item.status === undefined || ['todo', 'in_progress', 'done'].includes(item.status))
       && (item.progress === undefined || (Number.isFinite(item.progress) && item.progress >= 0 && item.progress <= 100))
-      && (item.priority === undefined || (Number.isFinite(item.priority) && item.priority >= 0)))
+      && (item.priority === undefined || (Number.isFinite(item.priority) && item.priority >= 0))
+      && (item.week === undefined || (Number.isInteger(item.week) && item.week >= 1 && item.week <= 52)))
+    && (candidate.periodWeights === undefined || isPeriodWeights(candidate.periodWeights))
     && (candidate.theme === 'midnight'
       || candidate.theme === 'paper'
       || candidate.theme === 'forest'
@@ -162,9 +188,12 @@ function normalizeTheme(theme: Theme | LegacyTheme): Theme {
 }
 
 function normalizePlannerData(data: ImportablePlannerData): PlannerData {
+  const goals = data.goals
   return {
     ...data,
     theme: normalizeTheme(data.theme),
+    periodWeights: prunePeriodWeights(data.periodWeights ?? { months: {}, quarters: {} }, new Set(goals.map((goal) => goal.id))),
+    goals,
     tasks: data.tasks.map((task, index) => ({
       ...task,
       description: task.description ?? '',
@@ -191,6 +220,20 @@ function getStatusForProgress(progress: number): GoalStatus {
   if (progress === 100) return 'done'
   if (progress === 0) return 'todo'
   return 'in_progress'
+}
+
+function clampPeriodWeight(weight: number) {
+  return Math.min(100, Math.max(0, Number.isFinite(weight) ? weight : 0))
+}
+
+function prunePeriodWeights(periodWeights: PeriodWeights, goalIds: Set<string>): PeriodWeights {
+  const prune = (periods: PeriodWeightMap) => Object.fromEntries(
+    Object.entries(periods).map(([period, weights]) => [
+      period,
+      Object.fromEntries(Object.entries(weights).filter(([goalId]) => goalIds.has(goalId))),
+    ]),
+  )
+  return { months: prune(periodWeights.months), quarters: prune(periodWeights.quarters) }
 }
 
 const STATUS_LABELS: Record<GoalStatus, string> = {
@@ -231,6 +274,7 @@ function App() {
     allowTask: boolean
     initialMonth: number | null
   } | null>(null)
+  const [weeklyTaskModal, setWeeklyTaskModal] = useState<{ week: number; task: PlannerTask | null } | null>(null)
   const [pillarModal, setPillarModal] = useState<Pillar | 'new' | null>(null)
   const [pillarToDelete, setPillarToDelete] = useState<Pillar | null>(null)
   const [confirmation, setConfirmation] = useState<'restore' | 'clear' | null>(null)
@@ -247,10 +291,11 @@ function App() {
     }
   }, [data])
 
-  const completedTasks = data.tasks.filter((task) => task.done).length
+  const dailyTasks = data.tasks.filter((task) => task.week === undefined)
+  const completedTasks = dailyTasks.filter((task) => task.done).length
   const averageProgress = calculateOverallReadiness(data.pillars, data.goals)
-  const quarterlyMetrics = calculateQuarterlyMetrics(data.goals)
-  const monthlyMetrics = calculateMonthlyMetrics(data.goals)
+  const quarterlyMetrics = calculateQuarterlyMetrics(data.goals, data.periodWeights.quarters)
+  const monthlyMetrics = calculateMonthlyMetrics(data.goals, data.periodWeights.months)
   const weeklyMetrics = calculateWeeklyMetrics(data.goals)
   const pillarMetrics = calculatePillarMetrics(data.pillars, data.goals)
 
@@ -311,7 +356,7 @@ function App() {
   }
 
   function clearAll() {
-    setData((current) => ({ ...current, goals: [], tasks: [] }))
+    setData((current) => ({ ...current, goals: [], tasks: [], periodWeights: { months: {}, quarters: {} } }))
     setConfirmation(null)
     setNotice('Məqsədlər və irəliləyiş təmizləndi.')
   }
@@ -361,7 +406,10 @@ function App() {
 
   function deleteGoal(goalId: string) {
     if (!window.confirm('Bu məqsəd silinsin?')) return
-    setData((current) => ({ ...current, goals: current.goals.filter((goal) => goal.id !== goalId) }))
+    setData((current) => {
+      const goals = current.goals.filter((goal) => goal.id !== goalId)
+      return { ...current, goals, periodWeights: prunePeriodWeights(current.periodWeights, new Set(goals.map((goal) => goal.id))) }
+    })
     setNotice('Məqsəd silindi.')
   }
 
@@ -369,6 +417,82 @@ function App() {
     setData((current) => ({ ...current, tasks: [...current.tasks, task] }))
     setTaskModal(null)
     setNotice('Tapşırıq əlavə edildi.')
+  }
+
+  function saveWeeklyTask(task: PlannerTask) {
+    setData((current) => {
+      const exists = current.tasks.some((item) => item.id === task.id)
+      return {
+        ...current,
+        tasks: exists
+          ? current.tasks.map((item) => item.id === task.id ? task : item)
+          : [...current.tasks, task],
+      }
+    })
+    setWeeklyTaskModal(null)
+    setNotice('Həftəlik tapşırıq yadda saxlanıldı.')
+  }
+
+  function deleteTask(taskId: string) {
+    if (!window.confirm('Bu tapşırıq silinsin?')) return
+    setData((current) => ({ ...current, tasks: current.tasks.filter((task) => task.id !== taskId) }))
+    setNotice('Tapşırıq silindi.')
+  }
+
+  function setPeriodWeight(scope: 'months' | 'quarters', period: number, goalId: string, weight: number) {
+    const boundedWeight = clampPeriodWeight(weight)
+    setData((current) => ({
+      ...current,
+      periodWeights: {
+        ...current.periodWeights,
+        [scope]: {
+          ...current.periodWeights[scope],
+          [String(period)]: {
+            ...current.periodWeights[scope][String(period)],
+            [goalId]: boundedWeight,
+          },
+        },
+      },
+    }))
+  }
+
+  function addGoalToPeriod(scope: 'months' | 'quarters', period: number, goalId: string) {
+    const goal = data.goals.find((item) => item.id === goalId)
+    if (!goal) return
+    setPeriodWeight(scope, period, goalId, clampPeriodWeight(goal.weight))
+    setNotice('Məqsəd seçilmiş dövrə əlavə edildi.')
+  }
+
+  function balancePeriod(scope: 'months' | 'quarters', period: number, goals: Goal[]) {
+    if (!goals.length) return
+    const current = data.periodWeights[scope][String(period)] ?? {}
+    const weights = goals.map((goal) => Object.prototype.hasOwnProperty.call(current, goal.id)
+      ? current[goal.id]
+      : clampPeriodWeight(goal.weight))
+    const total = weights.reduce((sum, weight) => sum + weight, 0)
+    const rawWeights = weights.map((weight) => total > 0 ? weight / total * 100 : 100 / weights.length)
+    const balancedWeights = rawWeights.map(Math.floor)
+    const remaining = 100 - balancedWeights.reduce((sum, weight) => sum + weight, 0)
+    const remainderOrder = rawWeights
+      .map((weight, index) => ({ index, remainder: weight - Math.floor(weight) }))
+      .sort((first, second) => second.remainder - first.remainder)
+    for (let index = 0; index < remaining; index += 1) {
+      balancedWeights[remainderOrder[index].index] += 1
+    }
+    setData((currentData) => ({
+      ...currentData,
+      periodWeights: {
+        ...currentData.periodWeights,
+        [scope]: {
+          ...currentData.periodWeights[scope],
+          [String(period)]: {
+            ...currentData.periodWeights[scope][String(period)],
+            ...Object.fromEntries(goals.map((goal, index) => [goal.id, balancedWeights[index]])),
+          },
+        },
+      },
+    }))
+    setNotice('Seçilmiş dövrün məqsəd çəkiləri 100%-ə balanslaşdırıldı.')
   }
 
   function savePillar(pillar: Pillar) {
@@ -386,13 +510,17 @@ function App() {
   }
 
   function deletePillar(pillarId: string, migrateToId?: string) {
-    setData((current) => ({
-      ...current,
-      pillars: current.pillars.filter((pillar) => pillar.id !== pillarId),
-      goals: current.goals.map((goal) => goal.pillarId === pillarId && migrateToId
+    setData((current) => {
+      const goals = current.goals.map((goal) => goal.pillarId === pillarId && migrateToId
         ? { ...goal, pillarId: migrateToId }
-        : goal).filter((goal) => goal.pillarId !== pillarId),
-    }))
+        : goal).filter((goal) => goal.pillarId !== pillarId)
+      return {
+        ...current,
+        pillars: current.pillars.filter((pillar) => pillar.id !== pillarId),
+        goals,
+        periodWeights: prunePeriodWeights(current.periodWeights, new Set(goals.map((goal) => goal.id))),
+      }
+    })
     setPillarToDelete(null)
     setNotice(migrateToId ? 'İstiqamət silindi və məqsədlər köçürüldü.' : 'İstiqamət silindi.')
   }
@@ -540,6 +668,12 @@ function App() {
             onCycleGoalStatus={cycleGoalStatus}
             onEditGoal={(goal) => openGoalModal(goal)}
             onDeleteGoal={deleteGoal}
+            onSetGoalProgress={setGoalProgress}
+            periodWeights={data.periodWeights.quarters}
+            onSetPeriodWeight={(quarter, goalId, weight) => setPeriodWeight('quarters', quarter, goalId, weight)}
+            onAddExistingGoal={(quarter, goalId) => addGoalToPeriod('quarters', quarter, goalId)}
+            onBalancePeriod={(quarter, goals) => balancePeriod('quarters', quarter, goals)}
+            onAddGoal={(quarter) => openGoalModal(null, null, false, (quarter - 1) * 3 + 1)}
           />
         )}
         {activeTab === 'monthly' && (
@@ -551,17 +685,27 @@ function App() {
             onCycleGoalStatus={cycleGoalStatus}
             onEditGoal={(goal) => openGoalModal(goal)}
             onDeleteGoal={deleteGoal}
+            onSetGoalProgress={setGoalProgress}
+            periodWeights={data.periodWeights.months}
+            onSetPeriodWeight={(month, goalId, weight) => setPeriodWeight('months', month, goalId, weight)}
+            onAddExistingGoal={(month, goalId) => addGoalToPeriod('months', month, goalId)}
+            onBalancePeriod={(month, goals) => balancePeriod('months', month, goals)}
           />
         )}
         {activeTab === 'weekly' && (
           <WeeklyPage
             goals={data.goals}
+            tasks={data.tasks}
             pillars={data.pillars}
             metrics={weeklyMetrics}
             onSetGoalProgress={setGoalProgress}
             onEditGoal={(goal) => openGoalModal(goal)}
             onDeleteGoal={deleteGoal}
             onCreateGoal={(month) => openGoalModal(null, null, false, month)}
+            onCreateTask={(week) => setWeeklyTaskModal({ week, task: null })}
+            onEditTask={(task, week) => setWeeklyTaskModal({ week, task })}
+            onSetTaskProgress={setTaskProgress}
+            onDeleteTask={deleteTask}
           />
         )}
       </main>
@@ -589,6 +733,14 @@ function App() {
           onClose={() => setTaskModal(null)}
           onSaveGoal={saveGoal}
           onSaveTask={saveTask}
+        />
+      )}
+      {weeklyTaskModal && (
+        <WeeklyTaskModal
+          task={weeklyTaskModal.task}
+          week={weeklyTaskModal.week}
+          onClose={() => setWeeklyTaskModal(null)}
+          onSave={saveWeeklyTask}
         />
       )}
       {pillarModal && (
@@ -668,7 +820,8 @@ function TodayPage({
     return `${weekdays[date.getDay()]}, ${date.getDate()} ${months[date.getMonth()]}`
   })
   const prioritizedGoals = [...data.goals].sort((first, second) => second.weight - first.weight)
-  const prioritizedTasks = [...data.tasks].sort((first, second) => second.priority - first.priority)
+  const dailyTasks = data.tasks.filter((task) => task.week === undefined)
+  const prioritizedTasks = [...dailyTasks].sort((first, second) => second.priority - first.priority)
   const totalGoalPoints = data.goals.reduce((total, goal) => total + goal.weight, 0)
 
   return (
@@ -695,7 +848,7 @@ function TodayPage({
         </article>
         <article className="stat-card">
           <div className="stat-top"><span>Bu gün tamamlanan</span><span className="stat-icon gold-icon"><Check size={17} /></span></div>
-          <div className="stat-number">{completedTasks}<small> / {data.tasks.length}</small></div>
+          <div className="stat-number">{completedTasks}<small> / {dailyTasks.length}</small></div>
           <div className="stat-foot">kiçik addımlar da sayılır</div>
         </article>
       </section>
@@ -1129,6 +1282,12 @@ function QuarterlyPage({
   onCycleGoalStatus,
   onEditGoal,
   onDeleteGoal,
+  onSetGoalProgress,
+  periodWeights,
+  onSetPeriodWeight,
+  onAddExistingGoal,
+  onBalancePeriod,
+  onAddGoal,
 }: {
   goals: Goal[]
   pillars: Pillar[]
@@ -1138,6 +1297,12 @@ function QuarterlyPage({
   onCycleGoalStatus: (goalId: string) => void
   onEditGoal: (goal: Goal) => void
   onDeleteGoal: (goalId: string) => void
+  onSetGoalProgress: (goalId: string, progress: number) => void
+  periodWeights: PeriodWeightMap
+  onSetPeriodWeight: (quarter: number, goalId: string, weight: number) => void
+  onAddExistingGoal: (quarter: number, goalId: string) => void
+  onBalancePeriod: (quarter: number, goals: Goal[]) => void
+  onAddGoal: (quarter: number) => void
 }) {
   const quarters = [
     { name: 'Yeni başlanğıclar', months: 'Yan–Mar', tone: 'q1' },
@@ -1146,12 +1311,38 @@ function QuarterlyPage({
     { name: 'Yekunlaşdırmaq', months: 'Okt–Dek', tone: 'q4' },
   ]
   const selectedMetric = metrics[selectedQuarter - 1]
+  const weightsForQuarter = periodWeights[String(selectedQuarter)] ?? {}
   const quarterGoals = goals
-    .filter((goal) => goal.quarter === selectedQuarter)
-    .sort((first, second) => second.weight - first.weight)
+    .filter((goal) => goal.quarter === selectedQuarter || Object.prototype.hasOwnProperty.call(weightsForQuarter, goal.id))
+    .sort((first, second) => {
+      const firstWeight = weightsForQuarter[first.id] ?? clampPeriodWeight(first.weight)
+      const secondWeight = weightsForQuarter[second.id] ?? clampPeriodWeight(second.weight)
+      return secondWeight - firstWeight
+    })
+  const totalPeriodWeight = quarterGoals.reduce((total, goal) => total + (weightsForQuarter[goal.id] ?? clampPeriodWeight(goal.weight)), 0)
+  const availableGoals = goals.filter((goal) => !quarterGoals.some((periodGoal) => periodGoal.id === goal.id))
   return (
     <>
       <PageHeading eyebrow="2027 · İLİN RİTMİ" title="Rüblük plan" subtitle="Rüb seç, hədəflərinə və irəliləyişinə birlikdə bax." />
+      <div className="period-master-detail quarterly-master-detail">
+        <aside className="period-rail" aria-label="Rüb seçimi">
+          <div className="period-rail-heading"><strong>2027</strong><span>Rüblər</span></div>
+          <div className="period-rail-list">
+            {metrics.map((metric, index) => (
+              <button
+                key={metric.quarter}
+                className={`period-rail-item q${metric.quarter}${selectedQuarter === metric.quarter ? ' selected' : ''}`}
+                onClick={() => onSelectQuarter(metric.quarter)}
+                aria-pressed={selectedQuarter === metric.quarter}
+              >
+                <span className="period-rail-mark">Q{metric.quarter}</span>
+                <span className="period-rail-copy"><strong>{quarters[index].months}</strong><small>{metric.targetPoints} bal</small></span>
+                <span className="period-rail-progress">{metric.completion}%</span>
+              </button>
+            ))}
+          </div>
+        </aside>
+        <div className="period-detail">
       <section className="quarter-tabs" role="tablist" aria-label="Rüb seç">
         {metrics.map((metric, index) => (
           <button
@@ -1173,7 +1364,16 @@ function QuarterlyPage({
             <p className="eyebrow">Q{selectedQuarter} · {quarters[selectedQuarter - 1].months}</p>
             <h2>{quarters[selectedQuarter - 1].name}</h2>
           </div>
-          <div className="period-total"><strong>{selectedMetric.completedPoints}</strong><span>/ {selectedMetric.targetPoints} bal tamamlanıb</span><b>{selectedMetric.completion}%</b></div>
+          <div className="period-actions">
+            <div className="period-total"><strong>{selectedMetric.completedPoints}</strong><span>/ {selectedMetric.targetPoints} bal tamamlanıb</span><b>{selectedMetric.completion}%</b></div>
+            <button className="primary-button" onClick={() => onAddGoal(selectedQuarter)}><Plus size={14} /> Yeni məqsəd</button>
+          </div>
+        </div>
+        <div className="period-weight-toolbar">
+          <span>Seçilmiş rübün çəkisi: <strong>{totalPeriodWeight}%</strong></span>
+          <button className="balance-button" onClick={() => onBalancePeriod(selectedQuarter, quarterGoals)} disabled={!quarterGoals.length || Math.abs(totalPeriodWeight - 100) < 0.001}>
+            <SlidersHorizontal size={14} /> 100%-ə balanslaşdır
+          </button>
         </div>
         {quarterGoals.length ? (
           <div className="period-goal-list">
@@ -1182,6 +1382,10 @@ function QuarterlyPage({
                 key={goal.id}
                 goal={goal}
                 pillar={pillars.find((pillar) => pillar.id === goal.pillarId)}
+                periodWeight={weightsForQuarter[goal.id] ?? clampPeriodWeight(goal.weight)}
+                periodLabel="rüb"
+                onSetPeriodWeight={(weight) => onSetPeriodWeight(selectedQuarter, goal.id, weight)}
+                onSetProgress={(progress) => onSetGoalProgress(goal.id, progress)}
                 onCycleStatus={() => onCycleGoalStatus(goal.id)}
                 onEdit={() => onEditGoal(goal)}
                 onDelete={() => onDeleteGoal(goal.id)}
@@ -1189,10 +1393,13 @@ function QuarterlyPage({
             ))}
           </div>
         ) : (
-          <div className="empty-state period-empty"><Target size={25} /><h2>Bu rübdə məqsəd yoxdur</h2><p>Başqa rüb seç və ya istiqamətlər bölməsindən yeni məqsəd əlavə et.</p></div>
+          <div className="empty-state period-empty"><Target size={25} /><h2>Bu rübdə məqsəd yoxdur</h2><p>Mövcud məqsədi bu rübə əlavə et və ya yenisini yarat.</p></div>
         )}
+        <PeriodGoalPicker goals={availableGoals} onAdd={(goalId) => onAddExistingGoal(selectedQuarter, goalId)} />
       </section>
       <div className="quiet-note"><Sparkles size={16} /><span>Hər rübün sonunda dayan, bax və planını yenilə.</span></div>
+        </div>
+      </div>
     </>
   )
 }
@@ -1205,6 +1412,11 @@ function MonthlyPage({
   onCycleGoalStatus,
   onEditGoal,
   onDeleteGoal,
+  onSetGoalProgress,
+  periodWeights,
+  onSetPeriodWeight,
+  onAddExistingGoal,
+  onBalancePeriod,
 }: {
   goals: Goal[]
   pillars: Pillar[]
@@ -1213,15 +1425,30 @@ function MonthlyPage({
   onCycleGoalStatus: (goalId: string) => void
   onEditGoal: (goal: Goal) => void
   onDeleteGoal: (goalId: string) => void
+  onSetGoalProgress: (goalId: string, progress: number) => void
+  periodWeights: PeriodWeightMap
+  onSetPeriodWeight: (month: number, goalId: string, weight: number) => void
+  onAddExistingGoal: (month: number, goalId: string) => void
+  onBalancePeriod: (month: number, goals: Goal[]) => void
 }) {
   const months = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'İyun', 'İyul', 'Avqust', 'Sentyabr', 'Oktyabr', 'Noyabr', 'Dekabr']
-  const [selectedMonth, setSelectedMonth] = useState(1)
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const now = new Date()
+    return now.getFullYear() === 2027 ? now.getMonth() + 1 : 1
+  })
   const selectedMetric = metrics[selectedMonth - 1]
-  const monthGoals = goals.filter((goal) => goal.month === selectedMonth)
+  const weightsForMonth = periodWeights[String(selectedMonth)] ?? {}
+  const monthGoals = goals.filter((goal) =>
+    goal.month === selectedMonth || Object.prototype.hasOwnProperty.call(weightsForMonth, goal.id))
+    .sort((first, second) =>
+      (weightsForMonth[second.id] ?? clampPeriodWeight(second.weight))
+      - (weightsForMonth[first.id] ?? clampPeriodWeight(first.weight)))
+  const totalPeriodWeight = monthGoals.reduce((total, goal) => total + (weightsForMonth[goal.id] ?? clampPeriodWeight(goal.weight)), 0)
+  const availableGoals = goals.filter((goal) => !monthGoals.some((periodGoal) => periodGoal.id === goal.id))
   const groups = pillars
     .map((pillar) => ({
       pillar,
-      goals: monthGoals.filter((goal) => goal.pillarId === pillar.id).sort((first, second) => second.weight - first.weight),
+      goals: monthGoals.filter((goal) => goal.pillarId === pillar.id),
     }))
     .filter((group) => group.goals.length)
   return (
@@ -1229,6 +1456,28 @@ function MonthlyPage({
       <PageHeading eyebrow="AY-AY · ADDIM-ADDIM" title="Aylıq plan" subtitle="Ay seç, məqsədlərini istiqamətlər üzrə nəzərdən keçir.">
         <button className="primary-button" onClick={() => onAddGoal(selectedMonth)}><Plus size={16} /> Yeni məqsəd</button>
       </PageHeading>
+      <div className="period-master-detail monthly-master-detail">
+        <aside className="period-rail" aria-label="Ay seçimi">
+          <div className="period-rail-heading"><strong>2027</strong><span>Aylar</span></div>
+          <div className="period-rail-list">
+            {months.map((month, index) => {
+              const metric = metrics[index]
+              return (
+                <button
+                  key={month}
+                  className={`period-rail-item${selectedMonth === index + 1 ? ' selected' : ''}`}
+                  onClick={() => setSelectedMonth(index + 1)}
+                  aria-pressed={selectedMonth === index + 1}
+                >
+                  <span className="period-rail-mark">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="period-rail-copy"><strong>{month}</strong><small>{metric.targetPoints} bal</small></span>
+                  <span className="period-rail-progress">{metric.completion}%</span>
+                </button>
+              )
+            })}
+          </div>
+        </aside>
+        <div className="period-detail">
       <section className="month-selector" aria-label="Ay seç">
         {months.map((month, index) => (
           <button
@@ -1251,6 +1500,12 @@ function MonthlyPage({
           <div><p className="eyebrow">2027 · {String(selectedMonth).padStart(2, '0')}</p><h2>{months[selectedMonth - 1]}</h2></div>
           <span className="month-goal-count">{monthGoals.length} məqsəd</span>
         </div>
+        <div className="period-weight-toolbar">
+          <span>Seçilmiş ayın çəkisi: <strong>{totalPeriodWeight}%</strong></span>
+          <button className="balance-button" onClick={() => onBalancePeriod(selectedMonth, monthGoals)} disabled={!monthGoals.length || Math.abs(totalPeriodWeight - 100) < 0.001}>
+            <SlidersHorizontal size={14} /> 100%-ə balanslaşdır
+          </button>
+        </div>
         {groups.length ? (
           <div className="month-pillar-groups">
             {groups.map(({ pillar, goals: pillarGoals }) => {
@@ -1260,7 +1515,7 @@ function MonthlyPage({
                   <div className="month-pillar-heading">
                     <span className={`pillar-icon ${pillar.color}`}><Icon size={16} /></span>
                     <h3>{pillar.name}</h3>
-                    <span>{pillarGoals.reduce((total, goal) => total + goal.weight, 0)} bal</span>
+                    <span>{pillarGoals.reduce((total, goal) => total + (weightsForMonth[goal.id] ?? clampPeriodWeight(goal.weight)), 0)}%</span>
                   </div>
                   <div className="period-goal-list">
                     {pillarGoals.map((goal) => (
@@ -1268,6 +1523,10 @@ function MonthlyPage({
                         key={goal.id}
                         goal={goal}
                         pillar={pillar}
+                        periodWeight={weightsForMonth[goal.id] ?? clampPeriodWeight(goal.weight)}
+                        periodLabel="ay"
+                        onSetPeriodWeight={(weight) => onSetPeriodWeight(selectedMonth, goal.id, weight)}
+                        onSetProgress={(progress) => onSetGoalProgress(goal.id, progress)}
                         onCycleStatus={() => onCycleGoalStatus(goal.id)}
                         onEdit={() => onEditGoal(goal)}
                         onDelete={() => onDeleteGoal(goal.id)}
@@ -1279,27 +1538,34 @@ function MonthlyPage({
             })}
           </div>
         ) : (
-          <div className="empty-state period-empty"><CalendarDays size={25} /><h2>{months[selectedMonth - 1]} üçün məqsəd yoxdur</h2><p>Bu aya aid yeni məqsəd əlavə edərək planını qur.</p><button className="primary-button" onClick={() => onAddGoal(selectedMonth)}><Plus size={15} /> Yeni məqsəd</button></div>
+          <div className="empty-state period-empty"><CalendarDays size={25} /><h2>{months[selectedMonth - 1]} üçün məqsəd yoxdur</h2><p>Mövcud məqsədi bu aya əlavə et və ya yenisini yarat.</p></div>
         )}
+        <PeriodGoalPicker goals={availableGoals} onAdd={(goalId) => onAddExistingGoal(selectedMonth, goalId)} />
       </section>
       <div className="quiet-note"><CalendarDays size={16} /><span>Ayın sonunda özünə sual ver: nələr yaxşı alındı?</span></div>
+        </div>
+      </div>
     </>
   )
 }
 
-function PeriodGoalCard({ goal, pillar, onCycleStatus, onEdit, onDelete }: {
+function PeriodGoalCard({ goal, pillar, onCycleStatus, onEdit, onDelete, periodWeight, periodLabel, onSetPeriodWeight, onSetProgress }: {
   goal: Goal
   pillar: Pillar | undefined
   onCycleStatus: () => void
   onEdit: () => void
   onDelete: () => void
+  periodWeight?: number
+  periodLabel?: string
+  onSetPeriodWeight?: (weight: number) => void
+  onSetProgress?: (progress: number) => void
 }) {
   return (
     <article className={`period-goal-card ${pillar?.color ?? 'sage'}`}>
       <div className="period-goal-top">
         <div>
           <span className={`pillar-badge ${pillar?.color ?? 'sage'}`}>{pillar?.name ?? 'İstiqamət göstərilməyib'}</span>
-          <span className="period-goal-points">{goal.weight} bal</span>
+          <span className="period-goal-points">{periodWeight === undefined ? `${goal.weight} bal` : `${periodWeight}% · ${periodLabel}`}</span>
         </div>
         <div className="item-actions">
           <button className="icon-link" onClick={onEdit} aria-label={`${goal.title} məqsədini redaktə et`}><Pencil size={14} /></button>
@@ -1310,9 +1576,33 @@ function PeriodGoalCard({ goal, pillar, onCycleStatus, onEdit, onDelete }: {
       <p>{goal.description}</p>
       <div className="period-goal-bottom">
         <StatusToggle status={goal.status} onCycle={onCycleStatus} />
-        <div className="period-goal-progress"><strong>{goal.progress}%</strong><div role="progressbar" aria-label={`${goal.title} irəliləyişi`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={goal.progress}><span style={{ width: `${goal.progress}%` }} /></div></div>
+        <div className="period-goal-progress"><strong>{goal.progress}%</strong><div role="progressbar" aria-label={`${goal.title} irəliləyişi`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={goal.progress}><span style={{ width: `${goal.progress}%` }} /></div>
+          {onSetProgress && <input aria-label={`${goal.title} irəliləyişi`} type="range" min="0" max="100" value={goal.progress} onChange={(event) => onSetProgress(Number(event.target.value))} />}
+        </div>
       </div>
+      {periodWeight !== undefined && onSetPeriodWeight && (
+        <label className="period-weight-control">
+          <span>{periodLabel === 'ay' ? 'Bu ayın çəkisi' : 'Bu rübün çəkisi'} <strong>{periodWeight}%</strong></span>
+          <input aria-label={`${goal.title} üçün ${periodLabel} çəkisi`} type="range" min="0" max="100" step="1" value={periodWeight} onChange={(event) => onSetPeriodWeight(Number(event.target.value))} />
+        </label>
+      )}
     </article>
+  )
+}
+
+function PeriodGoalPicker({ goals, onAdd }: { goals: Goal[]; onAdd: (goalId: string) => void }) {
+  const [selectedGoalId, setSelectedGoalId] = useState('')
+  const goalId = goals.some((goal) => goal.id === selectedGoalId) ? selectedGoalId : goals[0]?.id ?? ''
+  return (
+    <div className="period-goal-picker">
+      <label>
+        <span>Mövcud məqsədi dövrə əlavə et</span>
+        <select value={goalId} onChange={(event) => setSelectedGoalId(event.target.value)} disabled={!goals.length}>
+          {goals.length ? goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.title}</option>) : <option value="">Əlavə ediləcək məqsəd yoxdur</option>}
+        </select>
+      </label>
+      <button className="quiet-button" disabled={!goalId} onClick={() => onAdd(goalId)}><Plus size={14} /> Dövrə əlavə et</button>
+    </div>
   )
 }
 
@@ -1328,29 +1618,79 @@ function formatWeekRange(week: ReturnType<typeof calculateWeeklyMetrics>[number]
   return `${formatWeekDate(week.startDate)} – ${formatWeekDate(week.endDate)}${endYear !== startYear ? ` ${endYear}` : ''}`
 }
 
-function WeeklyPage({ goals, pillars, metrics, onSetGoalProgress, onEditGoal, onDeleteGoal, onCreateGoal }: {
+function WeeklyPage({
+  goals,
+  tasks,
+  pillars,
+  metrics,
+  onSetGoalProgress,
+  onEditGoal,
+  onDeleteGoal,
+  onCreateGoal,
+  onCreateTask,
+  onEditTask,
+  onSetTaskProgress,
+  onDeleteTask,
+}: {
   goals: Goal[]
+  tasks: PlannerTask[]
   pillars: Pillar[]
   metrics: ReturnType<typeof calculateWeeklyMetrics>
   onSetGoalProgress: (goalId: string, progress: number) => void
   onEditGoal: (goal: Goal) => void
   onDeleteGoal: (goalId: string) => void
   onCreateGoal: (month: number) => void
+  onCreateTask: (week: number) => void
+  onEditTask: (task: PlannerTask, week: number) => void
+  onSetTaskProgress: (taskId: string, progress: number) => void
+  onDeleteTask: (taskId: string) => void
 }) {
   const [selectedWeek, setSelectedWeek] = useState(() => {
-    const today = new Date().toISOString().slice(0, 10)
+    const now = new Date()
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
     return metrics.find((week) => week.startDate <= today && week.endDate >= today)?.week ?? 1
   })
+  const selectedWeekRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    selectedWeekRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [selectedWeek])
   const selectedMetrics = metrics.find((week) => week.week === selectedWeek) ?? metrics[0]
   const weeklyGoals = goals
     .filter((goal) => selectedMetrics.goalIds.includes(goal.id))
     .sort((first, second) => second.weight - first.weight)
   const weekGoalPoints = new Map(selectedMetrics.goalWeights.map(({ id, weight }) => [id, weight]))
   const selectedMonth = Number(selectedMetrics.startDate.slice(5, 7))
+  const weeklyTasks = tasks.filter((task) => task.week === selectedWeek).sort((first, second) => second.priority - first.priority)
 
   return (
     <>
-      <PageHeading eyebrow="HƏFTƏLİK PLAN" title="Davamlılıq intizamdan önəmlidir." subtitle="Həftəni seç, məqsədlərini kiçik addımlarla irəli apar." />
+      <PageHeading eyebrow="HƏFTƏLİK PLAN" title="Davamlılıq intizamdan önəmlidir." subtitle="Həftəni seç, məqsədlərini kiçik addımlarla irəli apar.">
+        <button className="primary-button" onClick={() => onCreateTask(selectedWeek)}><Plus size={15} /> Həftəlik tapşırıq</button>
+      </PageHeading>
+      <div className="period-master-detail weekly-master-detail">
+        <aside className="period-rail week-period-rail" aria-label="2027-ci ilin həftələri">
+          <div className="period-rail-heading"><strong>2027</strong><span>52 həftə</span></div>
+          <div className="period-rail-list">
+            {metrics.map((week) => (
+              <button
+                key={week.week}
+                ref={selectedWeek === week.week ? selectedWeekRef : null}
+                className={`period-rail-item week-rail-item${selectedWeek === week.week ? ' selected' : ''}`}
+                onClick={() => setSelectedWeek(week.week)}
+                aria-pressed={selectedWeek === week.week}
+              >
+                <span className={`period-rail-dot${week.completion === 100 ? ' complete' : ''}`} style={{ '--period-progress': `${week.completion * 3.6}deg` } as React.CSSProperties} />
+                <span className="period-rail-copy"><strong>Həftə {week.week}</strong><small>{formatWeekRange(week)}</small></span>
+                <span className="period-rail-progress">{week.completion}%</span>
+              </button>
+            ))}
+          </div>
+        </aside>
+        <div className="period-detail">
+      <div className="weekly-detail-heading">
+        <div><p className="eyebrow">HƏFTƏ {selectedWeek} · 2027</p><h2>{formatWeekRange(selectedMetrics)}</h2></div>
+        <button className="quiet-button" onClick={() => onCreateTask(selectedWeek)}><Plus size={14} /> Tapşırıq əlavə et</button>
+      </div>
       <section className="week-navigation panel" aria-label="Həftə seçimi">
         <button
           className="week-step-button"
@@ -1393,6 +1733,10 @@ function WeeklyPage({ goals, pillars, metrics, onSetGoalProgress, onEditGoal, on
         <article className="week-summary-card">
           <span>Həftəlik məqsədlər</span>
           <strong>{weeklyGoals.length}<small> məqsəd</small></strong>
+        </article>
+        <article className="week-summary-card">
+          <span>Tapşırıqlar</span>
+          <strong>{weeklyTasks.filter((task) => task.done).length}<small> / {weeklyTasks.length}</small></strong>
         </article>
       </section>
 
@@ -1461,7 +1805,45 @@ function WeeklyPage({ goals, pillars, metrics, onSetGoalProgress, onEditGoal, on
           </div>
         )}
       </section>
+      <section className="panel weekly-tasks-panel">
+        <div className="panel-heading">
+          <div><p className="eyebrow">HƏFTƏLİK İNTİZAM</p><h2>Tapşırıqlar</h2></div>
+          <button className="quiet-button" onClick={() => onCreateTask(selectedWeek)}><Plus size={14} /> Tapşırıq əlavə et</button>
+        </div>
+        {weeklyTasks.length ? (
+          <div className="weekly-task-list">
+            {weeklyTasks.map((task) => (
+              <article className={`weekly-task-row${task.done ? ' completed' : ''}`} key={task.id}>
+                <label className="daily-task-check">
+                  <input
+                    type="checkbox"
+                    checked={task.done}
+                    onChange={(event) => onSetTaskProgress(task.id, event.target.checked ? 100 : 0)}
+                    aria-label={`${task.title} tapşırığını ${task.done ? 'tamamlanmayıb' : 'tamamlanıb'} kimi qeyd et`}
+                  />
+                  <span aria-hidden="true"><Check size={13} /></span>
+                </label>
+                <div className="weekly-task-copy"><strong>{task.title}</strong>{task.description && <p>{task.description}</p>}</div>
+                <span className="daily-task-priority">P{task.priority}</span>
+                <StatusToggle status={task.status} onCycle={() => onSetTaskProgress(task.id, getProgressForStatus(getNextStatus(task.status), task.progress))} />
+                <label className="weekly-task-progress">
+                  <span>{task.progress}%</span>
+                  <input aria-label={`${task.title} irəliləyişi`} type="range" min="0" max="100" value={task.progress} onChange={(event) => onSetTaskProgress(task.id, Number(event.target.value))} />
+                </label>
+                <div className="item-actions">
+                  <button className="icon-link" onClick={() => onEditTask(task, selectedWeek)} aria-label={`${task.title} tapşırığını redaktə et`}><Pencil size={13} /></button>
+                  <button className="icon-link danger-link" onClick={() => onDeleteTask(task.id)} aria-label={`${task.title} tapşırığını sil`}><Trash2 size={13} /></button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state weekly-empty"><CheckCircle2 size={24} /><h2>Bu həftə üçün tapşırıq yoxdur</h2><p>Həftəyə uyğun kiçik addımlar əlavə edə bilərsən.</p><button className="quiet-button" onClick={() => onCreateTask(selectedWeek)}><Plus size={14} /> Tapşırıq əlavə et</button></div>
+        )}
+      </section>
       <section className="weekly-footnote"><span>♡</span><p>Fasilə vermək də irəliləyişin bir hissəsidir.</p></section>
+        </div>
+      </div>
     </>
   )
 }
@@ -1486,6 +1868,50 @@ function ConfirmationModal({ title, description, confirmLabel, destructive, onCl
           <button className="quiet-button" onClick={onClose}>Ləğv et</button>
           <button className={destructive ? 'danger-button' : 'primary-button'} onClick={onConfirm}>{confirmLabel}</button>
         </div>
+      </section>
+    </div>
+  )
+}
+
+function WeeklyTaskModal({ task, week, onClose, onSave }: {
+  task: PlannerTask | null
+  week: number
+  onClose: () => void
+  onSave: (task: PlannerTask) => void
+}) {
+  const [title, setTitle] = useState(task?.title ?? '')
+  const [description, setDescription] = useState(task?.description ?? '')
+  const [priority, setPriority] = useState(task?.priority ?? 2)
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const cleanTitle = title.trim()
+    if (!cleanTitle) return
+    onSave({
+      id: task?.id ?? createId(),
+      title: cleanTitle,
+      description: description.trim(),
+      priority,
+      week,
+      done: task?.done ?? false,
+      status: task?.status ?? 'todo',
+      progress: task?.progress ?? 0,
+    })
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="planner-modal" role="dialog" aria-modal="true" aria-labelledby="weekly-task-title">
+        <div className="modal-heading">
+          <div><p className="eyebrow">HƏFTƏ {week} · 2027</p><h2 id="weekly-task-title">{task ? 'Tapşırığı redaktə et' : 'Həftəlik tapşırıq'}</h2></div>
+          <button className="icon-link" onClick={onClose} aria-label="Pəncərəni bağla"><X size={18} /></button>
+        </div>
+        <form className="planner-form" onSubmit={submit}>
+          <label className="form-field"><span>Tapşırığın adı</span><input autoFocus required maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Həftə üçün kiçik addım" /></label>
+          <label className="form-field"><span>Açıqlama</span><textarea rows={2} maxLength={400} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Əlavə qeydlər" /></label>
+          <label className="form-field"><span>Prioritet</span><select value={priority} onChange={(event) => setPriority(Number(event.target.value))}><option value={3}>Yüksək</option><option value={2}>Orta</option><option value={1}>Aşağı</option></select></label>
+          <div className="modal-actions"><button type="button" className="quiet-button" onClick={onClose}>Ləğv et</button><button type="submit" className="primary-button">Yadda saxla</button></div>
+        </form>
       </section>
     </div>
   )
