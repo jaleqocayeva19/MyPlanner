@@ -171,6 +171,7 @@ function displayDate(value: string) {
 export function AiAgentDrawer({
   open,
   onClose,
+  onMemoryChange,
   goals,
   tasks,
   activeWeek,
@@ -179,6 +180,7 @@ export function AiAgentDrawer({
 }: {
   open: boolean
   onClose: () => void
+  onMemoryChange?: () => void
   goals: PlannerGoal[]
   tasks: PlannerTask[]
   activeWeek: number
@@ -220,10 +222,11 @@ export function AiAgentDrawer({
   useEffect(() => {
     try {
       localStorage.setItem(MEMORY_KEY, JSON.stringify(memory))
+      onMemoryChange?.()
     } catch (writeError) {
       console.error('AI yaddaşı bu cihazda saxlanıla bilmədi.', writeError)
     }
-  }, [memory])
+  }, [memory, onMemoryChange])
 
   useEffect(() => {
     try {

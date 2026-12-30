@@ -24,6 +24,12 @@ Planner data is saved in local storage under `roadmap_2027_planner_v5_today`. Us
 
 Seed records live in `src/data/initialData.js`; weighted annual, pillar, quarterly, monthly, and weekly calculations are in `src/utils/calculations.js`. Goal point weights are distributed evenly over the ISO weeks that overlap each goal's assigned month, so weekly target points add up to the monthly and annual totals.
 
+## Optional Supabase account and cloud sync
+
+Copy `.env.example` to `.env` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to enable email/password accounts. Without both values, the planner remains local-only. Apply `backend/sql/schema.sql` to the Supabase project before using account or sync features.
+
+After signing in, use **Yerli məlumatları hesaba köçür** to migrate this browser's pillars, goals, daily/weekly tasks, and AI memories. Existing cloud rows are preserved during this initial migration; it adds newly identified records rather than replacing cloud records. After migration, planner changes and AI memory edits sync to that account. JSON backup, restore, reset, and clear remain available locally.
+
 ## AI Köməkçi
 
 The assistant opens in a slide-over drawer and can expand into a full-screen workspace. Its memory and notification settings use separate local storage keys, leaving planner backups unchanged. The chat works in local mock mode by default; configure `VITE_API_BASE_URL` to connect a backend.

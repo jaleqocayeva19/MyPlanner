@@ -3336,6 +3336,216 @@ button {
   backdrop-filter: var(--card-backdrop-filter);
 }
 
+.sync-status-pill {
+  min-height: 27px;
+  max-width: 180px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.sync-status-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sync-status-pill.sync-synced {
+  color: var(--accent-strong);
+}
+
+.sync-status-pill.sync-syncing {
+  color: var(--blue);
+}
+
+.sync-status-pill.sync-error {
+  color: var(--rose);
+}
+
+.sync-spinner {
+  animation: sync-spin 1s linear infinite;
+}
+
+@keyframes sync-spin {
+  to { transform: rotate(360deg); }
+}
+
+.account-trigger {
+  max-width: 175px;
+}
+
+.account-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-modal {
+  display: grid;
+  gap: 13px;
+}
+
+.account-modal .modal-heading {
+  margin-bottom: 0;
+}
+
+.account-local-notice,
+.account-user-card,
+.account-migration-card {
+  padding: 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--button-radius);
+  background: var(--surface-soft);
+}
+
+.account-local-notice > svg,
+.account-migration-title > svg {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.account-local-notice strong,
+.account-user-card strong,
+.account-migration-title strong {
+  color: var(--ink-strong);
+  font-size: 11px;
+  font-weight: 620;
+}
+
+.account-local-notice p,
+.account-migration-card > p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.account-user-card {
+  align-items: center;
+}
+
+.account-user-icon {
+  width: 35px;
+  height: 35px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.account-user-card > div {
+  min-width: 0;
+  display: grid;
+  flex: 1 1 auto;
+  gap: 4px;
+}
+
+.account-user-card > div > span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-migration-card {
+  display: grid;
+  gap: 8px;
+}
+
+.account-migration-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-migrate-button {
+  justify-self: start;
+  margin-top: 3px;
+}
+
+.account-sync-note,
+.account-form-notice {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent-strong);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.account-form {
+  display: grid;
+  gap: 13px;
+}
+
+.account-form .form-field {
+  font-size: 10px;
+}
+
+.account-form .form-field input {
+  min-height: 40px;
+  font-size: 12px;
+}
+
+.account-message {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.account-local-footnote {
+  margin: 0;
+  color: var(--faint);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .sync-status-pill {
+    max-width: 145px;
+  }
+
+  .account-trigger {
+    max-width: 145px;
+  }
+}
+
+@media (max-width: 520px) {
+  .header-actions > .sync-status-pill {
+    grid-column: span 2;
+    justify-self: center;
+  }
+
+  .header-actions > .account-trigger {
+    grid-column: span 2;
+    justify-self: center;
+    max-width: 100%;
+  }
+
+  .account-user-card {
+    flex-wrap: wrap;
+  }
+
+  .account-user-card .sync-status-pill {
+    margin-left: 46px;
+  }
+}
+
 .app-shell :is(.goal-row, .weekly-goal-card, .period-goal-card) {
   border-left: 4px solid var(--goal-accent, var(--accent));
 }

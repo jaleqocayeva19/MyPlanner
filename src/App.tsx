@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
 import {
   Award,
   ArrowDownToLine,
@@ -9,12 +9,16 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  Cloud,
+  CloudOff,
   Code2,
   Compass,
   Flame,
   Leaf,
   Languages,
+  LoaderCircle,
   LockKeyhole,
+  LogIn,
   MoreHorizontal,
   Palette,
   Pencil,
@@ -26,11 +30,23 @@ import {
   Target,
   Trash2,
   Trophy,
+  UserRound,
   Wallet,
   X,
 } from 'lucide-react'
+import type { Session } from '@supabase/supabase-js'
 import { INITIAL_DATA, STORAGE_KEY } from './data/initialData.js'
 import { AiAgentDrawer } from './components/AiAgentDrawer'
+import { AccountModal } from './components/AccountModal'
+import {
+  countCloudData,
+  getMigrationState,
+  hasLocalPlannerData,
+  migrateLocalData,
+  plannerSyncSnapshot,
+  syncLocalData,
+} from './lib/cloudSync'
+import { supabase } from './lib/supabase.js'
 import {
   calculateDailyCompletion,
   calculateMonthlyMetrics,
@@ -84,6 +100,7 @@ type PlannerTask = {
 type PeriodWeightMap = Record<string, Record<string, number>>
 type PeriodWeights = { months: PeriodWeightMap; quarters: PeriodWeightMap }
 type DailyHistory = Record<string, number>
+type SyncStatus = 'local' | 'syncing' | 'synced' | 'error'
 
 type PlannerData = {
   pillars: Pillar[]
@@ -355,6 +372,14 @@ function App() {
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
   const [aiAgentOpen, setAiAgentOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [session, setSession] = useState<Session | null>(null)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('local')
+  const [migrationCheckedUserId, setMigrationCheckedUserId] = useState<string | null>(null)
+  const [migratedUserId, setMigratedUserId] = useState<string | null>(null)
+  const [cloudCounts, setCloudCounts] = useState<{ pillars: number; tasks: number; memories: number } | null>(null)
+  const [migrationError, setMigrationError] = useState('')
+  const [memoryRevision, setMemoryRevision] = useState(0)
   const theme = data.theme
   const [notice, setNotice] = useState(initial.message)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -368,6 +393,21 @@ function App() {
   const [pillarModal, setPillarModal] = useState<Pillar | 'new' | null>(null)
   const [pillarToDelete, setPillarToDelete] = useState<Pillar | null>(null)
   const [confirmation, setConfirmation] = useState<'restore' | 'clear' | null>(null)
+  const syncQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const syncGenerationRef = useRef(0)
+  const sessionUserIdRef = useRef<string | null>(null)
+  const acceptSession = useCallback((nextSession: Session | null) => {
+    const nextUserId = nextSession?.user.id ?? null
+    if (sessionUserIdRef.current !== nextUserId) {
+      setMigratedUserId(null)
+      setMigrationCheckedUserId(null)
+      setCloudCounts(null)
+      setMigrationError('')
+      setSyncStatus('local')
+      sessionUserIdRef.current = nextUserId
+    }
+    setSession(nextSession)
+  }, [])
 
   useEffect(() => {
     document.documentElement.dataset.design = theme
@@ -380,6 +420,114 @@ function App() {
       console.error('Plan məlumatları bu cihazda saxlanıla bilmədi.', error)
     }
   }, [data])
+
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      acceptSession(nextSession)
+    })
+    void supabase.auth.getSession().then(({ data: result, error }) => {
+      if (!active) return
+      if (error) {
+        setNotice(`Hesab məlumatları oxunmadı: ${error.message}`)
+        return
+      }
+      acceptSession(result.session)
+    })
+    return () => {
+      active = false
+      authListener.subscription.unsubscribe()
+    }
+  }, [acceptSession])
+
+  useEffect(() => {
+    const userId = session?.user.id
+    if (!supabase || !userId) return
+    const client = supabase
+    let active = true
+    void Promise.resolve().then(async () => {
+      const alreadyMigrated = getMigrationState(userId)
+      const counts = await countCloudData(client, userId)
+      return { alreadyMigrated, counts }
+    }).then(({ alreadyMigrated, counts }) => {
+      if (!active) return
+      setMigratedUserId(alreadyMigrated ? userId : null)
+      setMigrationCheckedUserId(userId)
+      setCloudCounts(counts)
+      setMigrationError('')
+      setSyncStatus(alreadyMigrated ? 'syncing' : 'local')
+    }).catch((error: unknown) => {
+      if (!active) return
+      setMigrationError(error instanceof Error ? error.message : 'Bulud məlumatlarını yoxlamaq mümkün olmadı.')
+      setMigrationCheckedUserId(userId)
+      setSyncStatus('error')
+    })
+    return () => {
+      active = false
+    }
+  }, [session?.user.id])
+
+  useEffect(() => {
+    const userId = session?.user.id
+    if (!supabase || !userId || migratedUserId !== userId) return
+    const generation = ++syncGenerationRef.current
+    const timeout = window.setTimeout(() => {
+      syncQueueRef.current = syncQueueRef.current.then(async () => {
+        if (generation !== syncGenerationRef.current || !supabase) return
+        setSyncStatus('syncing')
+        await syncLocalData(supabase, userId, plannerSyncSnapshot(data))
+        if (generation === syncGenerationRef.current) setSyncStatus('synced')
+      }).catch((error: unknown) => {
+        if (generation !== syncGenerationRef.current) return
+        setSyncStatus('error')
+        const message = error instanceof Error ? error.message : 'Buludla sinxronizasiya baş tutmadı.'
+        setMigrationError(message)
+        setNotice(`Buludla sinxronizasiya baş tutmadı: ${message}`)
+      })
+    }, 450)
+    return () => window.clearTimeout(timeout)
+  }, [data, memoryRevision, migratedUserId, session?.user.id])
+
+  const onMemoryChange = useCallback(() => {
+    setMemoryRevision((revision) => revision + 1)
+  }, [])
+
+  async function migrateLocalPlanner() {
+    if (!supabase || !session) throw new Error('Əvvəlcə Supabase hesabına daxil olun.')
+    setMigrationError('')
+    setSyncStatus('syncing')
+    try {
+      await migrateLocalData(supabase, session.user.id, plannerSyncSnapshot(data))
+      setMigratedUserId(session.user.id)
+      setMigrationCheckedUserId(session.user.id)
+      setSyncStatus('synced')
+      setCloudCounts(await countCloudData(supabase, session.user.id))
+      setNotice('Yerli məlumatlar hesaba köçürüldü. Sinxronizasiya aktivdir.')
+    } catch (error) {
+      setSyncStatus('error')
+      const message = error instanceof Error ? error.message : 'Məlumatları hesaba köçürmək mümkün olmadı.'
+      setMigrationError(message)
+      throw error
+    }
+  }
+
+  async function signOut() {
+    if (!supabase) return
+    const { error } = await supabase.auth.signOut()
+    if (error) throw error
+    setSession(null)
+    setMigratedUserId(null)
+    setMigrationCheckedUserId(null)
+    setSyncStatus('local')
+  }
+
+  const migrationAvailable = Boolean(
+    session
+    && migrationCheckedUserId === session.user.id
+    && migratedUserId !== session.user.id
+    && hasLocalPlannerData(data),
+  )
 
   const dailyTasks = data.tasks.filter((task) => task.week === undefined)
   const completedTasks = dailyTasks.filter((task) => task.done).length
@@ -715,6 +863,32 @@ function App() {
             <Sparkles size={15} />
             <span>AI Köməkçi</span>
           </button>
+          <span className={`sync-status-pill sync-${syncStatus}`} role="status" aria-live="polite">
+            {syncStatus === 'syncing'
+              ? <LoaderCircle size={13} className="sync-spinner" />
+              : syncStatus === 'synced'
+                ? <Cloud size={13} />
+                : syncStatus === 'error'
+                  ? <CloudOff size={13} />
+                  : <CloudOff size={13} />}
+            <span>{syncStatus === 'syncing'
+              ? 'Yüklənir...'
+              : syncStatus === 'synced'
+                ? 'Sinxronlaşdırıldı'
+                : syncStatus === 'error'
+                  ? 'Sinxronizasiya xətası'
+                  : 'Yerli rejim'}</span>
+          </span>
+          <button
+            className="action-button account-trigger"
+            type="button"
+            onClick={() => setAccountOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={accountOpen}
+          >
+            {session?.user.email ? <UserRound size={15} /> : <LogIn size={15} />}
+            <span>{session?.user.email ?? 'Hesab / Giriş'}</span>
+          </button>
           <div className="theme-picker">
             <button
               className="theme-picker-trigger"
@@ -895,11 +1069,23 @@ function App() {
       <AiAgentDrawer
         open={aiAgentOpen}
         onClose={() => setAiAgentOpen(false)}
+        onMemoryChange={onMemoryChange}
         goals={data.goals}
         tasks={data.tasks}
         activeWeek={activeWeek}
         readiness={averageProgress}
         onAddWeeklyTasks={addAgentWeeklyTasks}
+      />
+      <AccountModal
+        open={accountOpen}
+        session={session}
+        syncStatus={syncStatus}
+        migrationAvailable={migrationAvailable}
+        cloudCounts={cloudCounts}
+        migrationError={migrationError}
+        onMigrate={migrateLocalPlanner}
+        onSignOut={signOut}
+        onClose={() => setAccountOpen(false)}
       />
       {taskModal && (
         <TaskModal
