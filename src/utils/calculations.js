@@ -139,6 +139,47 @@ export function calculateMonthlyMetrics(goals, periodWeights = {}) {
   })
 }
 
+/**
+ * @param {{ week?: number, priority: number, progress: number, done: boolean }[]} tasks
+ */
+export function calculateDailyCompletion(tasks) {
+  const dailyTasks = tasks.filter((task) => task.week === undefined)
+  const totalPriority = dailyTasks.reduce(
+    (total, task) => total + Math.max(0, Number.isFinite(task.priority) ? task.priority : 0),
+    0,
+  )
+  if (!totalPriority) return 0
+  const completedPriority = dailyTasks.reduce((total, task) => {
+    const priority = Math.max(0, Number.isFinite(task.priority) ? task.priority : 0)
+    const progress = Number.isFinite(task.progress) ? task.progress : task.done ? 100 : 0
+    return total + priority * clampProgress(progress) / 100
+  }, 0)
+  return round(completedPriority / totalPriority * 100)
+}
+
+/**
+ * @param {Record<string, number>} history
+ * @param {number} threshold
+ * @param {Date} [today]
+ */
+export function calculateStreakDays(history, threshold, today = new Date()) {
+  /** @param {Date} date */
+  const dateKey = (date) => [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
+  const cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  if ((history[dateKey(cursor)] ?? 0) < threshold) cursor.setDate(cursor.getDate() - 1)
+
+  let streak = 0
+  while ((history[dateKey(cursor)] ?? 0) >= threshold) {
+    streak += 1
+    cursor.setDate(cursor.getDate() - 1)
+  }
+  return streak
+}
+
 /** @param {number} year */
 function getIsoWeeksInYear(year) {
   const decemberTwentyEight = new Date(Date.UTC(year, 11, 28))

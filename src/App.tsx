@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
 import {
+  Award,
   ArrowDownToLine,
   ArrowUpFromLine,
   BookOpen,
@@ -10,8 +11,10 @@ import {
   ChevronRight,
   Code2,
   Compass,
+  Flame,
   Leaf,
   Languages,
+  LockKeyhole,
   MoreHorizontal,
   Palette,
   Pencil,
@@ -22,15 +25,18 @@ import {
   Sun,
   Target,
   Trash2,
+  Trophy,
   Wallet,
   X,
 } from 'lucide-react'
 import { INITIAL_DATA, STORAGE_KEY } from './data/initialData.js'
 import {
+  calculateDailyCompletion,
   calculateMonthlyMetrics,
   calculateOverallReadiness,
   calculatePillarMetrics,
   calculateQuarterlyMetrics,
+  calculateStreakDays,
   calculateWeeklyMetrics,
   validatePillarWeights,
 } from './utils/calculations.js'
@@ -76,18 +82,26 @@ type PlannerTask = {
 
 type PeriodWeightMap = Record<string, Record<string, number>>
 type PeriodWeights = { months: PeriodWeightMap; quarters: PeriodWeightMap }
+type DailyHistory = Record<string, number>
 
 type PlannerData = {
   pillars: Pillar[]
   goals: Goal[]
   tasks: PlannerTask[]
   periodWeights: PeriodWeights
+  dailyHistory: DailyHistory
+  dailyTaskDate?: string
+  streakThreshold: 80 | 100
+  unlockedBadges: number[]
   theme: Theme
 }
 
-type ImportablePlannerData = Omit<PlannerData, 'theme' | 'periodWeights'> & {
+type ImportablePlannerData = Omit<PlannerData, 'theme' | 'periodWeights' | 'dailyHistory' | 'streakThreshold' | 'unlockedBadges'> & {
   theme: Theme | LegacyTheme
   periodWeights?: PeriodWeights
+  dailyHistory?: DailyHistory
+  streakThreshold?: 80 | 100
+  unlockedBadges?: number[]
 }
 
 const TABS: { id: TabId; label: string; icon: typeof CalendarDays }[] = [
@@ -104,6 +118,8 @@ const THEME_OPTIONS: { id: Theme; label: string; description: string }[] = [
   { id: 'forest', label: 'Meşə Sakitliyi', description: 'Şam yaşılı və sakit kəhrəba' },
   { id: 'daylight', label: 'Minimal Açıq', description: 'Sərin ağ və zərif indiqo' },
 ]
+
+const MONTHLY_BADGE_THRESHOLD = 75
 
 const PILLAR_ICONS: Record<string, typeof Compass> = {
   briefcase: BriefcaseBusiness,
@@ -130,6 +146,15 @@ function isPeriodWeights(value: unknown): value is PeriodWeights {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const weights = value as Record<string, unknown>
   return isPeriodWeightMap(weights.months, 12) && isPeriodWeightMap(weights.quarters, 4)
+}
+
+function isDailyHistory(value: unknown): value is DailyHistory {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.entries(value).every(([date, completion]) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(date)
+    && Number.isFinite(completion)
+    && Number(completion) >= 0
+    && Number(completion) <= 100)
 }
 
 function isPlannerData(value: unknown): value is ImportablePlannerData {
@@ -173,6 +198,11 @@ function isPlannerData(value: unknown): value is ImportablePlannerData {
       && (item.priority === undefined || (Number.isFinite(item.priority) && item.priority >= 0))
       && (item.week === undefined || (Number.isInteger(item.week) && item.week >= 1 && item.week <= 52)))
     && (candidate.periodWeights === undefined || isPeriodWeights(candidate.periodWeights))
+    && (candidate.dailyHistory === undefined || isDailyHistory(candidate.dailyHistory))
+    && (candidate.dailyTaskDate === undefined || (typeof candidate.dailyTaskDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(candidate.dailyTaskDate)))
+    && (candidate.streakThreshold === undefined || candidate.streakThreshold === 80 || candidate.streakThreshold === 100)
+    && (candidate.unlockedBadges === undefined || (Array.isArray(candidate.unlockedBadges)
+      && candidate.unlockedBadges.every((month) => Number.isInteger(month) && month >= 1 && month <= 12)))
     && (candidate.theme === 'midnight'
       || candidate.theme === 'paper'
       || candidate.theme === 'forest'
@@ -193,6 +223,10 @@ function normalizePlannerData(data: ImportablePlannerData): PlannerData {
     ...data,
     theme: normalizeTheme(data.theme),
     periodWeights: prunePeriodWeights(data.periodWeights ?? { months: {}, quarters: {} }, new Set(goals.map((goal) => goal.id))),
+    dailyHistory: data.dailyHistory ?? {},
+    dailyTaskDate: data.dailyTaskDate ?? getLocalDateKey(new Date()),
+    streakThreshold: data.streakThreshold ?? 80,
+    unlockedBadges: [...new Set(data.unlockedBadges ?? [])].sort((first, second) => first - second),
     goals,
     tasks: data.tasks.map((task, index) => ({
       ...task,
@@ -201,6 +235,38 @@ function normalizePlannerData(data: ImportablePlannerData): PlannerData {
       progress: task.progress ?? (task.done ? 100 : 0),
       priority: task.priority ?? data.tasks.length - index,
     })),
+  }
+}
+
+function preparePlannerData(data: PlannerData): PlannerData {
+  const today = getLocalDateKey(new Date())
+  const previousTaskDate = data.dailyTaskDate ?? today
+  let tasks = data.tasks
+  let dailyHistory = data.dailyHistory
+  if (previousTaskDate < today) {
+    if (dailyHistory[previousTaskDate] === undefined) {
+      dailyHistory = { ...dailyHistory, [previousTaskDate]: calculateDailyCompletion(tasks) }
+    }
+    tasks = tasks.map((task) => task.week === undefined
+      ? { ...task, done: false, status: 'todo', progress: 0 }
+      : task)
+  }
+  const completion = calculateDailyCompletion(tasks)
+  dailyHistory = dailyHistory[today] === completion
+    ? dailyHistory
+    : { ...dailyHistory, [today]: completion }
+  const unlockedBadges = new Set(data.unlockedBadges)
+  for (const metric of calculateMonthlyMetrics(data.goals, data.periodWeights.months)) {
+    if (metric.completion >= MONTHLY_BADGE_THRESHOLD) unlockedBadges.add(metric.month)
+  }
+  return {
+    ...data,
+    tasks,
+    dailyHistory,
+    dailyTaskDate: today,
+    unlockedBadges: unlockedBadges.size === data.unlockedBadges.length
+      ? data.unlockedBadges
+      : [...unlockedBadges].sort((first, second) => first - second),
   }
 }
 
@@ -236,6 +302,15 @@ function prunePeriodWeights(periodWeights: PeriodWeights, goalIds: Set<string>):
   return { months: prune(periodWeights.months), quarters: prune(periodWeights.quarters) }
 }
 
+function getLocalDateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function getCurrentPlannerWeek(weeks: ReturnType<typeof calculateWeeklyMetrics>) {
+  const today = getLocalDateKey(new Date())
+  return weeks.find((week) => week.startDate <= today && week.endDate >= today)?.week ?? 1
+}
+
 const STATUS_LABELS: Record<GoalStatus, string> = {
   todo: 'Gözləyir',
   in_progress: 'Davam edir',
@@ -251,19 +326,28 @@ function readSavedData(): { data: PlannerData; message: string } {
     const saved = localStorage.getItem(STORAGE_KEY)
     if (!saved) return { data: INITIAL_DATA, message: '' }
     const parsed: unknown = JSON.parse(saved)
-    if (isPlannerData(parsed)) return { data: normalizePlannerData(parsed), message: '' }
-    return { data: INITIAL_DATA, message: 'Saxlanmış məlumatlar oxunmadı; ilkin məlumatlar göstərilir.' }
+    if (isPlannerData(parsed)) return { data: preparePlannerData(normalizePlannerData(parsed)), message: '' }
+    return { data: preparePlannerData(INITIAL_DATA), message: 'Saxlanmış məlumatlar oxunmadı; ilkin məlumatlar göstərilir.' }
   } catch {
-    return { data: INITIAL_DATA, message: 'Saxlanmış məlumatlar oxunmadı; ilkin məlumatlar göstərilir.' }
+    return { data: preparePlannerData(INITIAL_DATA), message: 'Saxlanmış məlumatlar oxunmadı; ilkin məlumatlar göstərilir.' }
   }
 }
 
 function App() {
   const [initial] = useState(readSavedData)
-  const [data, setData] = useState<PlannerData>(initial.data)
+  const [data, setDataState] = useState<PlannerData>(initial.data)
+  const setData: Dispatch<SetStateAction<PlannerData>> = (update) => {
+    setDataState((current) => preparePlannerData(
+      typeof update === 'function' ? update(current) : update,
+    ))
+  }
   const [activeTab, setActiveTab] = useState<TabId>('today')
   const [annualSection, setAnnualSection] = useState<'overview' | 'pillars'>('overview')
-  const [selectedQuarter, setSelectedQuarter] = useState(1)
+  const [selectedQuarter, setSelectedQuarter] = useState(() => {
+    const now = new Date()
+    return now.getFullYear() === 2027 ? Math.floor(now.getMonth() / 3) + 1 : 1
+  })
+  const [selectedWeek, setSelectedWeek] = useState<number | null>(null)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
   const theme = data.theme
   const [notice, setNotice] = useState(initial.message)
@@ -297,6 +381,9 @@ function App() {
   const quarterlyMetrics = calculateQuarterlyMetrics(data.goals, data.periodWeights.quarters)
   const monthlyMetrics = calculateMonthlyMetrics(data.goals, data.periodWeights.months)
   const weeklyMetrics = calculateWeeklyMetrics(data.goals)
+  const activeWeek = selectedWeek ?? getCurrentPlannerWeek(weeklyMetrics)
+  const dailyCompletion = calculateDailyCompletion(data.tasks)
+  const streakDays = calculateStreakDays(data.dailyHistory, data.streakThreshold)
   const pillarMetrics = calculatePillarMetrics(data.pillars, data.goals)
 
   function openGoalModal(goal: Goal | null = null, pillarId: string | null = null, allowTask = false, initialMonth: number | null = null) {
@@ -311,6 +398,10 @@ function App() {
   function selectTheme(nextTheme: Theme) {
     setData((current) => ({ ...current, theme: nextTheme }))
     setThemeMenuOpen(false)
+  }
+
+  function setStreakThreshold(threshold: 80 | 100) {
+    setData((current) => ({ ...current, streakThreshold: threshold }))
   }
 
   function exportData() {
@@ -356,7 +447,14 @@ function App() {
   }
 
   function clearAll() {
-    setData((current) => ({ ...current, goals: [], tasks: [], periodWeights: { months: {}, quarters: {} } }))
+    setData((current) => ({
+      ...current,
+      goals: [],
+      tasks: [],
+      periodWeights: { months: {}, quarters: {} },
+      dailyHistory: {},
+      unlockedBadges: [],
+    }))
     setConfirmation(null)
     setNotice('Məqsədlər və irəliləyiş təmizləndi.')
   }
@@ -623,6 +721,15 @@ function App() {
             data={data}
             averageProgress={averageProgress}
             completedTasks={completedTasks}
+            annualProgress={averageProgress}
+            quarterProgress={quarterlyMetrics[selectedQuarter - 1]?.completion ?? 0}
+            weekProgress={weeklyMetrics[activeWeek - 1]?.completion ?? 0}
+            dailyProgress={dailyCompletion}
+            selectedQuarter={selectedQuarter}
+            selectedWeek={activeWeek}
+            streakDays={streakDays}
+            streakThreshold={data.streakThreshold}
+            onSetStreakThreshold={setStreakThreshold}
             onSetTaskProgress={setTaskProgress}
             onCycleGoalStatus={cycleGoalStatus}
             onSetGoalProgress={setGoalProgress}
@@ -639,8 +746,18 @@ function App() {
             onSelectSection={setAnnualSection}
             data={data}
             averageProgress={averageProgress}
+            monthlyMetrics={monthlyMetrics}
             quarterlyMetrics={quarterlyMetrics}
             pillarMetrics={pillarMetrics}
+            annualProgress={averageProgress}
+            quarterProgress={quarterlyMetrics[selectedQuarter - 1]?.completion ?? 0}
+            weekProgress={weeklyMetrics[activeWeek - 1]?.completion ?? 0}
+            dailyProgress={dailyCompletion}
+            selectedQuarter={selectedQuarter}
+            selectedWeek={activeWeek}
+            streakDays={streakDays}
+            streakThreshold={data.streakThreshold}
+            onSetStreakThreshold={setStreakThreshold}
             onOpenPillars={navigateToPillars}
             onOpenQuarterly={(quarter) => {
               if (quarter) setSelectedQuarter(quarter)
@@ -698,6 +815,8 @@ function App() {
             tasks={data.tasks}
             pillars={data.pillars}
             metrics={weeklyMetrics}
+            selectedWeek={activeWeek}
+            onSelectWeek={setSelectedWeek}
             onSetGoalProgress={setGoalProgress}
             onEditGoal={(goal) => openGoalModal(goal)}
             onDeleteGoal={deleteGoal}
@@ -792,6 +911,15 @@ function TodayPage({
   data,
   averageProgress,
   completedTasks,
+  annualProgress,
+  quarterProgress,
+  weekProgress,
+  dailyProgress,
+  selectedQuarter,
+  selectedWeek,
+  streakDays,
+  streakThreshold,
+  onSetStreakThreshold,
   onSetTaskProgress,
   onCycleGoalStatus,
   onSetGoalProgress,
@@ -804,6 +932,15 @@ function TodayPage({
   data: PlannerData
   averageProgress: number
   completedTasks: number
+  annualProgress: number
+  quarterProgress: number
+  weekProgress: number
+  dailyProgress: number
+  selectedQuarter: number
+  selectedWeek: number
+  streakDays: number
+  streakThreshold: 80 | 100
+  onSetStreakThreshold: (threshold: 80 | 100) => void
   onSetTaskProgress: (taskId: string, progress: number) => void
   onCycleGoalStatus: (goalId: string) => void
   onSetGoalProgress: (goalId: string, progress: number) => void
@@ -834,6 +971,17 @@ function TodayPage({
         averageProgress={averageProgress}
         completed={data.goals.filter((goal) => goal.status === 'done').length}
         total={data.goals.length}
+      />
+      <AnalyticsMotivation
+        annualProgress={annualProgress}
+        quarterProgress={quarterProgress}
+        weekProgress={weekProgress}
+        dailyProgress={dailyProgress}
+        selectedQuarter={selectedQuarter}
+        selectedWeek={selectedWeek}
+        streakDays={streakDays}
+        streakThreshold={streakThreshold}
+        onSetStreakThreshold={onSetStreakThreshold}
       />
       <section className="stats-grid" aria-label="Planın icmalı">
         <article className="stat-card">
@@ -966,6 +1114,104 @@ function ReadinessCard({ averageProgress, completed, total }: {
   )
 }
 
+function AnalyticsMotivation({
+  annualProgress,
+  quarterProgress,
+  weekProgress,
+  dailyProgress,
+  selectedQuarter,
+  selectedWeek,
+  streakDays,
+  streakThreshold,
+  onSetStreakThreshold,
+}: {
+  annualProgress: number
+  quarterProgress: number
+  weekProgress: number
+  dailyProgress: number
+  selectedQuarter: number
+  selectedWeek: number
+  streakDays: number
+  streakThreshold: 80 | 100
+  onSetStreakThreshold: (threshold: 80 | 100) => void
+}) {
+  const rings = [
+    { label: 'İllik', detail: '2027', value: annualProgress, tone: 'annual' },
+    { label: 'Rüblük', detail: `Q${selectedQuarter}`, value: quarterProgress, tone: 'quarter' },
+    { label: 'Həftəlik', detail: `Həftə ${selectedWeek}`, value: weekProgress, tone: 'week' },
+    { label: 'Günlük', detail: 'Bu gün', value: dailyProgress, tone: 'day' },
+  ]
+  return (
+    <section className="analytics-motivation" aria-label="İrəliləyiş və ardıcıllıq">
+      <div className="progress-ring-strip">
+        {rings.map(({ label, detail, value, tone }) => (
+          <article className={`progress-ring-item ${tone}`} key={label}>
+            <div
+              className="compact-progress-ring"
+              role="progressbar"
+              aria-label={`${label} irəliləyişi`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={value}
+              style={{ '--ring-progress': `${Math.max(0, Math.min(100, value)) * 3.6}deg` } as React.CSSProperties}
+            >
+              <span>{value}%</span>
+            </div>
+            <div className="progress-ring-copy"><strong>{label}</strong><small>{detail}</small></div>
+          </article>
+        ))}
+      </div>
+      <StreakWidget
+        streakDays={streakDays}
+        dailyProgress={dailyProgress}
+        threshold={streakThreshold}
+        onThresholdChange={onSetStreakThreshold}
+      />
+    </section>
+  )
+}
+
+function StreakWidget({ streakDays, dailyProgress, threshold, onThresholdChange }: {
+  streakDays: number
+  dailyProgress: number
+  threshold: 80 | 100
+  onThresholdChange: (threshold: 80 | 100) => void
+}) {
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  return (
+    <section className="streak-widget">
+      <div className="streak-widget-top">
+        <span className="streak-icon"><Flame size={18} /></span>
+        <div className="streak-count"><span>Ardıcıllıq</span><strong>{streakDays} <small>gün</small></strong></div>
+        <button
+          className="icon-link streak-settings-trigger"
+          aria-label="Ardıcıllıq hədəfini tənzimlə"
+          aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen((open) => !open)}
+        >
+          <SlidersHorizontal size={16} />
+        </button>
+      </div>
+      <p>Gündəlik hədəf · {threshold}% <span>· Bu gün {dailyProgress}%</span></p>
+      {settingsOpen && (
+        <div className="streak-settings-popover" role="group" aria-label="Ardıcıllıq ayarları">
+          <label>
+            <span>Günlük tamamlama hədəfi</span>
+            <select value={threshold} onChange={(event) => {
+              const value = Number(event.target.value)
+              if (value === 80 || value === 100) onThresholdChange(value)
+            }}>
+              <option value={80}>80% və ya daha çox</option>
+              <option value={100}>100%</option>
+            </select>
+          </label>
+          <small>Gündəlik tapşırıqların prioritetinə görə çəkili hesablanır.</small>
+        </div>
+      )}
+    </section>
+  )
+}
+
 function ProgressControls({ label, status, progress, onCycle, onProgress }: {
   label: string
   status: GoalStatus
@@ -998,8 +1244,18 @@ function AnnualPage({
   onSelectSection,
   data,
   averageProgress,
+  monthlyMetrics,
   quarterlyMetrics,
   pillarMetrics,
+  annualProgress,
+  quarterProgress,
+  weekProgress,
+  dailyProgress,
+  selectedQuarter,
+  selectedWeek,
+  streakDays,
+  streakThreshold,
+  onSetStreakThreshold,
   onOpenPillars,
   onOpenQuarterly,
   onAddGoal,
@@ -1017,8 +1273,18 @@ function AnnualPage({
   onSelectSection: (section: 'overview' | 'pillars') => void
   data: PlannerData
   averageProgress: number
+  monthlyMetrics: ReturnType<typeof calculateMonthlyMetrics>
   quarterlyMetrics: ReturnType<typeof calculateQuarterlyMetrics>
   pillarMetrics: ReturnType<typeof calculatePillarMetrics>
+  annualProgress: number
+  quarterProgress: number
+  weekProgress: number
+  dailyProgress: number
+  selectedQuarter: number
+  selectedWeek: number
+  streakDays: number
+  streakThreshold: 80 | 100
+  onSetStreakThreshold: (threshold: 80 | 100) => void
   onOpenPillars: () => void
   onOpenQuarterly: (quarter?: number) => void
   onAddGoal: () => void
@@ -1056,8 +1322,18 @@ function AnnualPage({
         <AnnualOverview
           data={data}
           averageProgress={averageProgress}
+          monthlyMetrics={monthlyMetrics}
           quarterlyMetrics={quarterlyMetrics}
           pillarMetrics={pillarMetrics}
+          annualProgress={annualProgress}
+          quarterProgress={quarterProgress}
+          weekProgress={weekProgress}
+          dailyProgress={dailyProgress}
+          selectedQuarter={selectedQuarter}
+          selectedWeek={selectedWeek}
+          streakDays={streakDays}
+          streakThreshold={streakThreshold}
+          onSetStreakThreshold={onSetStreakThreshold}
           onOpenPillars={onOpenPillars}
           onOpenQuarterly={onOpenQuarterly}
           onAddGoal={onAddGoal}
@@ -1087,8 +1363,18 @@ function AnnualPage({
 function AnnualOverview({
   data,
   averageProgress,
+  monthlyMetrics,
   quarterlyMetrics,
   pillarMetrics,
+  annualProgress,
+  quarterProgress,
+  weekProgress,
+  dailyProgress,
+  selectedQuarter,
+  selectedWeek,
+  streakDays,
+  streakThreshold,
+  onSetStreakThreshold,
   onOpenPillars,
   onOpenQuarterly,
   onAddGoal,
@@ -1098,8 +1384,18 @@ function AnnualOverview({
 }: {
   data: PlannerData
   averageProgress: number
+  monthlyMetrics: ReturnType<typeof calculateMonthlyMetrics>
   quarterlyMetrics: ReturnType<typeof calculateQuarterlyMetrics>
   pillarMetrics: ReturnType<typeof calculatePillarMetrics>
+  annualProgress: number
+  quarterProgress: number
+  weekProgress: number
+  dailyProgress: number
+  selectedQuarter: number
+  selectedWeek: number
+  streakDays: number
+  streakThreshold: 80 | 100
+  onSetStreakThreshold: (threshold: 80 | 100) => void
   onOpenPillars: () => void
   onOpenQuarterly: (quarter?: number) => void
   onAddGoal: () => void
@@ -1115,6 +1411,17 @@ function AnnualOverview({
         <button className="primary-button" onClick={onAddGoal}><Plus size={15} /> Yeni məqsəd</button>
       </PageHeading>
       <ReadinessCard averageProgress={averageProgress} completed={data.goals.filter((goal) => goal.status === 'done').length} total={data.goals.length} />
+      <AnalyticsMotivation
+        annualProgress={annualProgress}
+        quarterProgress={quarterProgress}
+        weekProgress={weekProgress}
+        dailyProgress={dailyProgress}
+        selectedQuarter={selectedQuarter}
+        selectedWeek={selectedWeek}
+        streakDays={streakDays}
+        streakThreshold={streakThreshold}
+        onSetStreakThreshold={onSetStreakThreshold}
+      />
       <section className="stats-grid annual-stats" aria-label="İllik göstəricilər">
         <article className="stat-card"><span className="stat-top">Məqsəd balları</span><strong className="stat-number">{data.goals.reduce((sum, goal) => sum + goal.weight, 0)}<small> bal</small></strong><span className="stat-foot">2027 üçün ümumi çəki</span></article>
         <article className="stat-card"><span className="stat-top">Məqsədlər</span><strong className="stat-number">{data.goals.length}<small> məqsəd</small></strong><span className="stat-foot">{data.goals.filter((goal) => goal.status === 'in_progress').length} məqsəd davam edir</span></article>
@@ -1136,6 +1443,7 @@ function AnnualOverview({
           ))}
         </div>
       </section>
+      <MonthlyBadges metrics={monthlyMetrics} unlockedMonths={data.unlockedBadges} />
       <section className="annual-pillar-section">
         <div className="annual-section-heading">
           <div><p className="eyebrow">BALANSLI İRƏLİLƏYİŞ</p><h2>İstiqamətlər üzrə</h2></div>
@@ -1175,6 +1483,59 @@ function AnnualOverview({
         )}
       </section>
     </>
+  )
+}
+
+const MONTHLY_BADGE_LABELS = [
+  'Yanvar İntizamı',
+  'Fevral Kodu',
+  'Mart Fokus',
+  'Aprel Təməli',
+  'May Səbri',
+  'İyun Araşdırması',
+  'İyul Öyrənməsi',
+  'Avqust Enerjisi',
+  'Sentyabr İnkişafı',
+  'Oktyabr Cəsarəti',
+  'Noyabr Davamlılığı',
+  'Dekabr Yekunu',
+]
+
+function MonthlyBadges({ metrics, unlockedMonths }: {
+  metrics: ReturnType<typeof calculateMonthlyMetrics>
+  unlockedMonths: number[]
+}) {
+  const unlocked = new Set(unlockedMonths)
+  return (
+    <section className="monthly-badges-section">
+      <div className="annual-section-heading">
+        <div>
+          <p className="eyebrow">AYLIQ UĞURLAR</p>
+          <h2><Award size={19} /> Nişanlar</h2>
+          <p className="badges-intro">Ayın çəkili tamamlanması {MONTHLY_BADGE_THRESHOLD}%-ə çatanda nişan açılır.</p>
+        </div>
+        <span className="badge-count">{unlocked.size} / 12 açılıb</span>
+      </div>
+      <div className="monthly-badges-grid">
+        {MONTHLY_BADGE_LABELS.map((name, index) => {
+          const month = index + 1
+          const isUnlocked = unlocked.has(month)
+          const completion = metrics[index]?.completion ?? 0
+          return (
+            <article
+              className={`monthly-badge${isUnlocked ? ' unlocked' : ''}`}
+              key={name}
+              aria-label={`${name}: ${isUnlocked ? 'açıqdır' : 'kilidlidir'}, ${completion}% tamamlanıb`}
+            >
+              <span className="monthly-badge-icon">{isUnlocked ? <Trophy size={17} /> : <LockKeyhole size={15} />}</span>
+              <strong>{name}</strong>
+              <small>{completion}% tamamlanıb</small>
+              <span className="monthly-badge-track"><span style={{ width: `${completion}%` }} /></span>
+            </article>
+          )
+        })}
+      </div>
+    </section>
   )
 }
 
@@ -1623,6 +1984,8 @@ function WeeklyPage({
   tasks,
   pillars,
   metrics,
+  selectedWeek,
+  onSelectWeek,
   onSetGoalProgress,
   onEditGoal,
   onDeleteGoal,
@@ -1636,6 +1999,8 @@ function WeeklyPage({
   tasks: PlannerTask[]
   pillars: Pillar[]
   metrics: ReturnType<typeof calculateWeeklyMetrics>
+  selectedWeek: number
+  onSelectWeek: (week: number) => void
   onSetGoalProgress: (goalId: string, progress: number) => void
   onEditGoal: (goal: Goal) => void
   onDeleteGoal: (goalId: string) => void
@@ -1645,11 +2010,6 @@ function WeeklyPage({
   onSetTaskProgress: (taskId: string, progress: number) => void
   onDeleteTask: (taskId: string) => void
 }) {
-  const [selectedWeek, setSelectedWeek] = useState(() => {
-    const now = new Date()
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-    return metrics.find((week) => week.startDate <= today && week.endDate >= today)?.week ?? 1
-  })
   const selectedWeekRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     selectedWeekRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -1676,7 +2036,7 @@ function WeeklyPage({
                 key={week.week}
                 ref={selectedWeek === week.week ? selectedWeekRef : null}
                 className={`period-rail-item week-rail-item${selectedWeek === week.week ? ' selected' : ''}`}
-                onClick={() => setSelectedWeek(week.week)}
+                onClick={() => onSelectWeek(week.week)}
                 aria-pressed={selectedWeek === week.week}
               >
                 <span className={`period-rail-dot${week.completion === 100 ? ' complete' : ''}`} style={{ '--period-progress': `${week.completion * 3.6}deg` } as React.CSSProperties} />
@@ -1694,7 +2054,7 @@ function WeeklyPage({
       <section className="week-navigation panel" aria-label="Həftə seçimi">
         <button
           className="week-step-button"
-          onClick={() => setSelectedWeek((week) => Math.max(1, week - 1))}
+          onClick={() => onSelectWeek(Math.max(1, selectedWeek - 1))}
           disabled={selectedWeek <= 1}
           aria-label="Əvvəlki həftə"
         >
@@ -1702,7 +2062,7 @@ function WeeklyPage({
         </button>
         <label className="week-select-wrap">
           <span className="eyebrow">2027-Cİ İL</span>
-          <select value={selectedWeek} onChange={(event) => setSelectedWeek(Number(event.target.value))} aria-label="Həftəni seç">
+          <select value={selectedWeek} onChange={(event) => onSelectWeek(Number(event.target.value))} aria-label="Həftəni seç">
             {metrics.map((week) => (
               <option key={week.week} value={week.week}>
                 Həftə {week.week} · {formatWeekRange(week)}
@@ -1712,7 +2072,7 @@ function WeeklyPage({
         </label>
         <button
           className="week-step-button"
-          onClick={() => setSelectedWeek((week) => Math.min(metrics.length, week + 1))}
+          onClick={() => onSelectWeek(Math.min(metrics.length, selectedWeek + 1))}
           disabled={selectedWeek >= metrics.length}
           aria-label="Növbəti həftə"
         >

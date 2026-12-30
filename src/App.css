@@ -3889,6 +3889,363 @@ button {
   }
 }
 
+.analytics-motivation {
+  margin: 12px 0 15px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.progress-ring-strip {
+  min-width: 0;
+  padding: 11px 13px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.progress-ring-item {
+  --ring-accent: var(--accent);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.progress-ring-item.quarter { --ring-accent: var(--quarter-q2); }
+.progress-ring-item.week { --ring-accent: var(--quarter-q1); }
+.progress-ring-item.day { --ring-accent: var(--gold); }
+
+.compact-progress-ring {
+  width: 49px;
+  height: 49px;
+  display: grid;
+  flex: 0 0 49px;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring-accent) var(--ring-progress), var(--surface-raised) 0);
+}
+
+.compact-progress-ring::before {
+  width: 39px;
+  height: 39px;
+  grid-area: 1 / 1;
+  border-radius: 50%;
+  background: var(--surface);
+  content: '';
+}
+
+.compact-progress-ring > span {
+  z-index: 1;
+  grid-area: 1 / 1;
+  color: var(--ink-strong);
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.progress-ring-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.progress-ring-copy strong {
+  color: var(--ink-strong);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.progress-ring-copy small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.streak-widget {
+  position: relative;
+  min-width: 0;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+}
+
+.streak-widget-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.streak-icon {
+  width: 33px;
+  height: 33px;
+  display: grid;
+  flex: 0 0 33px;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--gold) 13%, var(--surface-raised));
+  color: var(--gold);
+}
+
+.streak-count {
+  min-width: 0;
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+
+.streak-count > span {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.streak-count > strong {
+  color: var(--ink-strong);
+  font-size: 18px;
+  line-height: 1.1;
+  font-weight: 620;
+}
+
+.streak-count small {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 450;
+}
+
+.streak-widget > p {
+  margin: 8px 0 0;
+  color: var(--accent);
+  font-size: 9px;
+}
+
+.streak-widget > p span {
+  color: var(--muted);
+}
+
+.streak-settings-trigger {
+  flex: 0 0 28px;
+}
+
+.streak-settings-popover {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 7px);
+  right: 0;
+  width: min(250px, calc(100vw - 40px));
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+}
+
+.streak-settings-popover label {
+  display: grid;
+  gap: 6px;
+}
+
+.streak-settings-popover label > span {
+  color: var(--ink-strong);
+  font-size: 9px;
+  font-weight: 560;
+}
+
+.streak-settings-popover select {
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  outline: none;
+  background: var(--surface);
+  color: var(--ink-strong);
+  font: inherit;
+  font-size: 9px;
+}
+
+.streak-settings-popover select:focus {
+  border-color: var(--accent);
+}
+
+.streak-settings-popover small {
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.monthly-badges-section {
+  margin: 21px 0 26px;
+}
+
+.monthly-badges-section .annual-section-heading {
+  margin-bottom: 12px;
+  align-items: flex-end;
+}
+
+.monthly-badges-section .annual-section-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.monthly-badges-section .annual-section-heading h2 svg {
+  color: var(--gold);
+}
+
+.badges-intro {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.badge-count {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  color: var(--muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.monthly-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.monthly-badge {
+  min-width: 0;
+  min-height: 116px;
+  padding: 11px 10px 9px;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.monthly-badge.unlocked {
+  border-color: color-mix(in srgb, var(--gold) 42%, var(--line));
+  background: linear-gradient(145deg, color-mix(in srgb, var(--gold) 9%, var(--surface)), var(--surface));
+  color: var(--ink);
+}
+
+.monthly-badge-icon {
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--faint);
+}
+
+.monthly-badge.unlocked .monthly-badge-icon {
+  background: color-mix(in srgb, var(--gold) 17%, var(--surface-raised));
+  color: var(--gold);
+}
+
+.monthly-badge > strong {
+  min-height: 25px;
+  color: var(--ink-strong);
+  font-size: 9px;
+  line-height: 1.35;
+  font-weight: 570;
+}
+
+.monthly-badge > small {
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.monthly-badge-track {
+  width: 100%;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--surface-raised);
+}
+
+.monthly-badge-track > span {
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  background: var(--faint);
+}
+
+.monthly-badge.unlocked .monthly-badge-track > span {
+  background: var(--gold);
+}
+
+@media (max-width: 1000px) {
+  .analytics-motivation {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .streak-widget {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 12px;
+  }
+
+  .streak-widget > p {
+    grid-column: 1;
+  }
+
+  .streak-settings-trigger {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .monthly-badges-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .progress-ring-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px 6px;
+  }
+
+  .compact-progress-ring {
+    width: 43px;
+    height: 43px;
+    flex-basis: 43px;
+  }
+
+  .compact-progress-ring::before {
+    width: 34px;
+    height: 34px;
+  }
+
+  .monthly-badges-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .monthly-badge {
+    min-height: 109px;
+    padding: 9px 8px;
+  }
+}
+
+@media (max-width: 380px) {
+  .monthly-badges-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .brand-title {
   font-size: 16px;
 }

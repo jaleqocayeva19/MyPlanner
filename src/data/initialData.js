@@ -27,6 +27,9 @@
  *   goals: Goal[],
  *   tasks: { id: string, title: string, description: string, done: boolean, status: GoalStatus, progress: number, priority: number, week?: number }[],
  *   periodWeights: { months: Record<string, Record<string, number>>, quarters: Record<string, Record<string, number>> },
+ *   dailyHistory: Record<string, number>,
+ *   streakThreshold: 80 | 100,
+ *   unlockedBadges: number[],
  *   theme: Theme
  * }} PlannerData
  */
@@ -156,6 +159,9 @@ export const INITIAL_DATA = {
     { id: 'task-3', title: 'Günün sonunda irəliləyişini yoxla', description: '', done: false, status: 'todo', progress: 0, priority: 1 },
   ],
   periodWeights: { months: {}, quarters: {} },
+  dailyHistory: {},
+  streakThreshold: 80,
+  unlockedBadges: [],
   theme: 'midnight',
 }
 
