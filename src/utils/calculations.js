@@ -14,7 +14,8 @@
  * @typedef {{
  *   completion: number,
  *   targetPoints: number,
- *   completedPoints: number
+ *   completedPoints: number,
+ *   bonusPoints?: number
  * }} CompletionMetrics
  */
 

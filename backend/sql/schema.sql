@@ -8,6 +8,7 @@ create table if not exists public.user_settings (
     telegram_chat_id text,
     telegram_briefings_enabled boolean not null default false,
     streak_days integer not null default 0 check (streak_days >= 0),
+    planner_state jsonb not null default '{}'::jsonb check (jsonb_typeof(planner_state) = 'object'),
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
@@ -53,6 +54,9 @@ alter table public.user_settings
     add column if not exists telegram_briefings_enabled boolean not null default false;
 alter table public.user_settings
     add column if not exists streak_days integer not null default 0;
+alter table public.user_settings
+    add column if not exists planner_state jsonb not null default '{}'::jsonb
+    check (jsonb_typeof(planner_state) = 'object');
 alter table public.tasks
     add column if not exists metadata jsonb not null default '{}'::jsonb;
 alter table public.tasks

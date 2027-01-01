@@ -21,6 +21,14 @@ export type CloudGoal = {
   weight: number
   status: 'todo' | 'in_progress' | 'done'
   progress: number
+  bal?: number
+  durationMinutes?: number
+  startDate?: string
+  endDate?: string
+  recurrence?: 'daily' | 'weekdays' | 'custom_days' | 'once'
+  customDays?: number[]
+  completedDates?: string[]
+  overrides?: Record<string, { bal?: number; durationMinutes?: number; notes?: string }>
 }
 
 export type CloudPlannerTask = {
@@ -42,6 +50,15 @@ export type CloudPlannerData = {
     months: Record<string, Record<string, number>>
     quarters: Record<string, Record<string, number>>
   }
+  dailyLogs?: Record<string, { earnedPoints: number; focusedMinutes?: Record<string, number> }>
+  dailyHistory?: Record<string, number>
+  dailyTarget?: number
+  timerSessions?: { id: string; goalId: string; date: string; seconds: number; completedAt: number }[]
+  activeTimer?: { id: string; goalId: string; date: string; durationMinutes: number; elapsedSeconds: number; startedAt: number | null } | null
+  streakThreshold?: 80 | 100
+  unlockedBadges?: number[]
+  theme?: string
+  plannerState?: Record<string, unknown>
 }
 
 type CloudMemory = {
@@ -155,7 +172,7 @@ function makeRows(
     quarter: goal.quarter,
     month: goal.month,
     week: null,
-    weight: goal.weight,
+    weight: goal.bal ?? goal.weight,
     status: goal.status,
     progress: goal.progress,
     period_weights: {
@@ -164,7 +181,17 @@ function makeRows(
       quarters: Object.fromEntries(Object.entries(data.periodWeights.quarters)
         .flatMap(([period, weights]) => weights[goal.id] === undefined ? [] : [[period, weights[goal.id]]])),
     },
-    metadata: { kind: 'goal' },
+    metadata: {
+      kind: 'goal',
+      recurrence: goal.recurrence ?? 'once',
+      bal: goal.bal ?? goal.weight,
+      durationMinutes: goal.durationMinutes ?? 30,
+      startDate: goal.startDate ?? null,
+      endDate: goal.endDate ?? null,
+      customDays: goal.customDays ?? [],
+      completedDates: goal.completedDates ?? [],
+      overrides: goal.overrides ?? {},
+    },
   }))
   const tasks = data.tasks.map((task) => ({
     id: cloudId('tasks', task.id),
@@ -207,6 +234,10 @@ async function uploadSnapshot(
   allowOverwrite: boolean,
 ): Promise<void> {
   const ids = readIdMap(userId)
+  for (const goal of data.goals) {
+    if (!ids.goals[goal.id] && ids.tasks[goal.id]) ids.goals[goal.id] = ids.tasks[goal.id]
+    delete ids.tasks[goal.id]
+  }
   const existingIds: IdMap = structuredClone(ids)
   const localIds = {
     pillars: new Set(data.pillars.map((item) => item.id)),
@@ -222,6 +253,21 @@ async function uploadSnapshot(
     }
   }
   localStorage.setItem(mappingKey(userId), JSON.stringify(ids))
+
+  const settingsResult = await client.from('user_settings')
+    .select('planner_state')
+    .eq('user_id', userId)
+    .maybeSingle()
+  requireResult(settingsResult, 'Planlama vəziyyəti oxuna bilmədi')
+  const savedState = settingsResult.data?.planner_state
+  const hasSavedState = isRecord(savedState) && Object.keys(savedState).length > 0
+  if (allowOverwrite || !hasSavedState) {
+    const stateResult = await client.from('user_settings').upsert({
+      user_id: userId,
+      planner_state: data.plannerState ?? {},
+    }, { onConflict: 'user_id' })
+    requireResult(stateResult, 'Planlama vəziyyəti buluda yazıla bilmədi')
+  }
 
   const rows = makeRows(userId, data, memories, ids)
   const taskKind = (row: CloudRecord, kind: string) =>
@@ -312,6 +358,17 @@ export function plannerSyncSnapshot(data: CloudPlannerData): CloudPlannerData {
     goals: data.goals,
     tasks: data.tasks,
     periodWeights: data.periodWeights,
+    plannerState: {
+      version: 1,
+      dailyLogs: data.dailyLogs ?? {},
+      dailyHistory: data.dailyHistory ?? {},
+      dailyTarget: data.dailyTarget ?? 50,
+      timerSessions: data.timerSessions ?? [],
+      activeTimer: data.activeTimer ?? null,
+      streakThreshold: data.streakThreshold ?? 80,
+      unlockedBadges: data.unlockedBadges ?? [],
+      theme: data.theme ?? 'midnight',
+    },
   }
 }
 

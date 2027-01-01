@@ -333,7 +333,7 @@ def chat(
         supabase.table("tasks")
         .select("id,title,status,progress,quarter,month,week")
         .eq("user_id", user_id_value)
-        .contains("metadata", {"kind": "daily_task"})
+        .in_("metadata->>kind", ["daily_task", "goal"])
         .order("updated_at", desc=True)
         .limit(30)
         .execute()
