@@ -20,8 +20,26 @@ import { supabase } from '../lib/supabase.js'
  *   preview: string,
  *   risk: 'low' | 'medium' | 'high',
  *   actionType?: 'weekly_tasks' | 'external',
+ *   actionKind?: 'create_task' | 'update_task',
+ *   actionId?: string,
  *   week?: number
  * }} ApprovalProposal
+ * @typedef {{
+ *   monthlySpendAzn: number,
+ *   monthlyLimitAzn: number,
+ *   inputTokens: number,
+ *   outputTokens: number,
+ *   totalTokens: number
+ * }} AgentBudget
+ * @typedef {{
+ *   id: string,
+ *   title: string,
+ *   description: string,
+ *   status: 'todo' | 'in_progress' | 'done',
+ *   progress: number,
+ *   week: number | null,
+ *   metadata: Record<string, unknown>
+ * }} ApprovedTask
  * @typedef {{
  *   reply: string,
  *   mode: 'mock' | 'api',
@@ -34,6 +52,7 @@ import { supabase } from '../lib/supabase.js'
 
 const MEMORY_CATEGORIES = ['goals', 'projects', 'decisions', 'ideas', 'preferences']
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim()
+const TASK_STATUSES = ['todo', 'in_progress', 'done']
 
 /**
  * @param {unknown} value
@@ -41,6 +60,95 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim()
  */
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is number}
+ */
+function isNonNegativeNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function getApiBaseUrl() {
+  if (!API_BASE_URL) throw new Error('VITE_API_BASE_URL təyin edilməyib.')
+  return API_BASE_URL.replace(/\/+$/, '')
+}
+
+async function getRequiredAuthHeaders() {
+  getApiBaseUrl()
+  if (!supabase) throw new Error('Supabase hesabı konfiqurasiya edilməyib.')
+  const { data, error } = await supabase.auth.getSession()
+  if (error) throw new Error(`Supabase sessiyası oxunmadı: ${error.message}`)
+  if (!data.session?.access_token) throw new Error('Əvvəlcə Supabase hesabına daxil olun.')
+  return { Authorization: `Bearer ${data.session.access_token}` }
+}
+
+/**
+ * @returns {Promise<AgentBudget>}
+ */
+export async function fetchAgentBudget() {
+  const response = await fetch(`${getApiBaseUrl()}/api/budget`, {
+    headers: await getRequiredAuthHeaders(),
+  })
+  if (!response.ok) throw new Error(`Büdcə məlumatları oxunmadı (${response.status}).`)
+
+  const payload = await response.json()
+  if (
+    !isObject(payload)
+    || !isNonNegativeNumber(payload.monthlySpendAzn)
+    || !isNonNegativeNumber(payload.monthlyLimitAzn)
+    || !isNonNegativeNumber(payload.inputTokens)
+    || !isNonNegativeNumber(payload.outputTokens)
+    || !isNonNegativeNumber(payload.totalTokens)
+  ) {
+    throw new Error('Büdcə xidməti gözlənilən token məlumatlarını qaytarmadı.')
+  }
+  return {
+    monthlySpendAzn: payload.monthlySpendAzn,
+    monthlyLimitAzn: payload.monthlyLimitAzn,
+    inputTokens: payload.inputTokens,
+    outputTokens: payload.outputTokens,
+    totalTokens: payload.totalTokens,
+  }
+}
+
+/**
+ * @param {string} actionId
+ * @returns {Promise<ApprovedTask>}
+ */
+export async function approveAgentAction(actionId) {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/actions/${encodeURIComponent(actionId)}/approve`,
+    { method: 'POST', headers: await getRequiredAuthHeaders() },
+  )
+  if (!response.ok) throw new Error(`Təsdiq edilmiş tapşırıq icra olunmadı (${response.status}).`)
+
+  const payload = await response.json()
+  const task = isObject(payload) && payload.approvalStatus === 'approved' && isObject(payload.result)
+    ? payload.result
+    : null
+  if (
+    !task
+    || typeof task.id !== 'string'
+    || typeof task.title !== 'string'
+    || typeof task.description !== 'string'
+    || !TASK_STATUSES.includes(String(task.status))
+    || typeof task.progress !== 'number'
+    || !Number.isFinite(task.progress)
+    || !(task.week === null || typeof task.week === 'number')
+  ) {
+    throw new Error('Təsdiq xidməti tapşırıq məlumatlarını gözlənilən formatda qaytarmadı.')
+  }
+  return {
+    id: task.id,
+    title: task.title,
+    description: task.description,
+    status: /** @type {'todo' | 'in_progress' | 'done'} */ (task.status),
+    progress: task.progress,
+    week: task.week,
+    metadata: isObject(task.metadata) ? task.metadata : {},
+  }
 }
 
 /**
@@ -188,6 +296,13 @@ export async function sendAgentMessage(messages, plannerContext) {
       preview: payload.approvalProposal.preview,
       risk: /** @type {'low' | 'medium' | 'high'} */ (payload.approvalProposal.risk),
       actionType: payload.approvalProposal.actionType === 'weekly_tasks' ? 'weekly_tasks' : 'external',
+      ...(payload.approvalProposal.actionKind === 'create_task'
+        || payload.approvalProposal.actionKind === 'update_task'
+        ? { actionKind: payload.approvalProposal.actionKind }
+        : {}),
+      ...(typeof payload.approvalProposal.actionId === 'string'
+        ? { actionId: payload.approvalProposal.actionId }
+        : {}),
       week: typeof payload.approvalProposal.week === 'number'
         && Number.isInteger(payload.approvalProposal.week)
         && payload.approvalProposal.week >= 1

@@ -160,6 +160,7 @@ def _create_approval_proposal(
         "preview": json.dumps(payload, ensure_ascii=False, indent=2),
         "risk": "medium" if action_type == "update_task" else "low",
         "actionType": "external",
+        "actionKind": action_type,
         "actionId": str(action["id"]),
     }
 
@@ -332,6 +333,7 @@ def chat(
         supabase.table("tasks")
         .select("id,title,status,progress,quarter,month,week")
         .eq("user_id", user_id_value)
+        .contains("metadata", {"kind": "daily_task"})
         .order("updated_at", desc=True)
         .limit(30)
         .execute()

@@ -21,7 +21,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { sendAgentMessage } from '../services/aiAgentService.js'
+import { fetchAgentBudget, sendAgentMessage } from '../services/aiAgentService.js'
 
 const MEMORY_KEY = 'roadmap_2027_ai_memory_v1'
 const SETTINGS_KEY = 'roadmap_2027_ai_settings_v1'
@@ -48,7 +48,16 @@ type Approval = {
   preview: string
   risk: 'low' | 'medium' | 'high'
   actionType?: 'weekly_tasks' | 'external'
+  actionKind?: 'create_task' | 'update_task'
+  actionId?: string
   week: number
+}
+type BudgetUsage = {
+  monthlySpendAzn: number
+  monthlyLimitAzn: number
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
 }
 type AgentSettings = {
   monthKey: string
@@ -177,6 +186,7 @@ export function AiAgentDrawer({
   activeWeek,
   readiness,
   onAddWeeklyTasks,
+  onApproveAgentTask,
 }: {
   open: boolean
   onClose: () => void
@@ -186,6 +196,7 @@ export function AiAgentDrawer({
   activeWeek: number
   readiness: number
   onAddWeeklyTasks: (week: number, titles: string[]) => void
+  onApproveAgentTask: (actionId: string) => Promise<void>
 }) {
   const [expanded, setExpanded] = useState(false)
   const [activeTab, setActiveTab] = useState<AgentTab>('chat')
@@ -208,16 +219,43 @@ export function AiAgentDrawer({
     content: '',
   })
   const [approvals, setApprovals] = useState<Approval[]>([])
+  const [approvingActionId, setApprovingActionId] = useState<string | null>(null)
+  const [budgetUsage, setBudgetUsage] = useState<BudgetUsage | null>(null)
+  const [budgetLoading, setBudgetLoading] = useState(false)
+  const [budgetError, setBudgetError] = useState('')
   const [notificationNotice, setNotificationNotice] = useState('')
   const messageEndRef = useRef<HTMLDivElement>(null)
 
-  const budgetProgress = Math.min(100, settings.monthlySpend / MONTHLY_BUDGET_AZN * 100)
-  const budgetBlocked = settings.monthlySpend >= MONTHLY_BUDGET_AZN
-  const budgetWarning = settings.monthlySpend >= MONTHLY_BUDGET_AZN * 0.8 && !budgetBlocked
+  const monthlyLimit = budgetUsage?.monthlyLimitAzn ?? MONTHLY_BUDGET_AZN
+  const budgetProgress = Math.min(100, settings.monthlySpend / monthlyLimit * 100)
+  const budgetBlocked = settings.monthlySpend >= monthlyLimit
+  const budgetWarning = settings.monthlySpend >= monthlyLimit * 0.8 && !budgetBlocked
   const filteredMemory = useMemo(
     () => memory.filter((note) => memoryFilter === 'all' || note.category === memoryFilter),
     [memory, memoryFilter],
   )
+
+  const refreshBudget = useCallback(async () => {
+    setBudgetLoading(true)
+    setBudgetError('')
+    try {
+      const nextBudget = await fetchAgentBudget()
+      setBudgetUsage(nextBudget)
+      setSettings((current) => ({
+        ...current,
+        monthKey: currentMonthKey(),
+        monthlySpend: nextBudget.monthlySpendAzn,
+      }))
+    } catch (refreshError) {
+      const message = refreshError instanceof Error
+        ? refreshError.message
+        : 'Token istifadəsini oxumaq mümkün olmadı.'
+      console.error('AI büdcə məlumatları yüklənmədi.', refreshError)
+      setBudgetError(message)
+    } finally {
+      setBudgetLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
     try {
@@ -250,6 +288,38 @@ export function AiAgentDrawer({
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [open, closeAgent])
+
+  useEffect(() => {
+    if (!open || activeTab !== 'settings') return
+    let active = true
+    void Promise.resolve().then(() => {
+      if (!active) return null
+      setBudgetLoading(true)
+      setBudgetError('')
+      return fetchAgentBudget()
+    }).then((nextBudget) => {
+      if (!active || !nextBudget) return
+      setBudgetUsage(nextBudget)
+      setSettings((current) => ({
+        ...current,
+        monthKey: currentMonthKey(),
+        monthlySpend: nextBudget.monthlySpendAzn,
+      }))
+      setBudgetError('')
+    }).catch((refreshError: unknown) => {
+      if (!active) return
+      const message = refreshError instanceof Error
+        ? refreshError.message
+        : 'Token istifadəsini oxumaq mümkün olmadı.'
+      console.error('AI büdcə məlumatları yüklənmədi.', refreshError)
+      setBudgetError(message)
+    }).finally(() => {
+      if (active) setBudgetLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [open, activeTab])
 
   useEffect(() => {
     messageEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
@@ -351,6 +421,7 @@ export function AiAgentDrawer({
             .map(({ title, done }) => ({ title, done })),
         },
       )
+      if (response.mode === 'api') void refreshBudget()
       setServiceMode(response.mode)
       setServiceNotice(response.notice ?? (response.mode === 'api'
         ? 'Backend bağlantısı aktivdir.'
@@ -392,7 +463,7 @@ export function AiAgentDrawer({
     }
   }
 
-  function approveAction(approval: Approval, preview: string) {
+  async function approveAction(approval: Approval, preview: string) {
     if (approval.actionType === 'weekly_tasks') {
       const titles = preview
         .split('\n')
@@ -405,6 +476,29 @@ export function AiAgentDrawer({
       }
       onAddWeeklyTasks(approval.week, titles)
       setServiceNotice(`${titles.length} tapşırıq Həftə ${approval.week} planına əlavə edildi.`)
+    } else if (approval.actionKind === 'create_task' || approval.actionKind === 'update_task') {
+      if (!approval.actionId) {
+        setError('Təsdiq təklifinin əməliyyat ID-si yoxdur; yenidən AI sorğusu yaradın.')
+        return
+      }
+      setApprovingActionId(approval.id)
+      try {
+        await onApproveAgentTask(approval.actionId)
+        setServiceNotice(approval.actionKind === 'create_task'
+          ? 'Tapşırıq təsdiqləndi və plana əlavə edildi.'
+          : 'Tapşırıq təsdiqləndi və plan yeniləndi.')
+        setApprovals((current) => current.filter((item) => item.id !== approval.id))
+        setError('')
+      } catch (approvalError) {
+        const message = approvalError instanceof Error
+          ? approvalError.message
+          : 'Təsdiq edilmiş tapşırığı icra etmək mümkün olmadı.'
+        console.error('Təsdiqlənmiş AI tapşırığı icra edilmədi.', approvalError)
+        setError(message)
+      } finally {
+        setApprovingActionId(null)
+      }
+      return
     } else {
       setServiceNotice('Təsdiq qeydə alındı. Xarici inteqrasiya qoşulduqda əməliyyat icra ediləcək.')
     }
@@ -581,13 +675,15 @@ export function AiAgentDrawer({
                 <div><h3>İnsan təsdiqi</h3><p>Heç bir dəyişiklik təsdiqin olmadan plana tətbiq edilmir.</p></div>
                 <span className="ai-pending-count">{approvals.length} gözləyir</span>
               </div>
+              {error && <p className="ai-error" role="alert"><AlertCircle size={14} /> {error}</p>}
               {approvals.length ? (
                 <div className="ai-approval-list">
                   {approvals.map((approval) => (
                     <ApprovalCard
                       key={approval.id}
                       approval={approval}
-                      onApprove={(preview) => approveAction(approval, preview)}
+                      approving={approvingActionId === approval.id}
+                      onApprove={(preview) => { void approveAction(approval, preview) }}
                       onCancel={() => setApprovals((current) => current.filter((item) => item.id !== approval.id))}
                     />
                   ))}
@@ -603,17 +699,36 @@ export function AiAgentDrawer({
               <div className="ai-section-heading"><div><h3>Ayarlar & Büdcə</h3><p>AI xərcləri və gündəlik bildiriş seçimləri.</p></div></div>
               <article className={`ai-budget-card${budgetWarning ? ' warning' : ''}${budgetBlocked ? ' blocked' : ''}`}>
                 <div className="ai-budget-top">
-                  <div><span>API Büdcə İzləyicisi</span><strong>{settings.monthlySpend.toFixed(2)} <small>/ 10 AZN</small></strong></div>
+                  <div><span>API Büdcə İzləyicisi</span><strong>{settings.monthlySpend.toFixed(2)} <small>/ {monthlyLimit.toFixed(2)} AZN</small></strong></div>
                   <span className="ai-budget-icon"><CircleHelp size={17} /></span>
                 </div>
-                <div className="ai-budget-track" role="progressbar" aria-label="Aylıq AI büdcəsi" aria-valuemin={0} aria-valuemax={10} aria-valuenow={Math.min(settings.monthlySpend, 10)}>
+                <div className="ai-budget-track" role="progressbar" aria-label="Aylıq AI büdcəsi" aria-valuemin={0} aria-valuemax={monthlyLimit} aria-valuenow={Math.min(settings.monthlySpend, monthlyLimit)}>
                   <span style={{ width: `${budgetProgress}%` }} />
                 </div>
                 {budgetBlocked
-                  ? <p className="ai-budget-message"><LockKeyhole size={14} /> 10 AZN limiti dolub. Ağır modellər bloklanıb; yüngül modelə icazə qalır.</p>
+                  ? <p className="ai-budget-message"><LockKeyhole size={14} /> {monthlyLimit.toFixed(2)} AZN limiti dolub. Ağır modellər bloklanıb; yüngül modelə icazə qalır.</p>
                   : budgetWarning
                     ? <p className="ai-budget-message"><AlertCircle size={14} /> Büdcənin 80%-i istifadə olunub. Xərcləri izləməyə davam et.</p>
-                    : <p className="ai-budget-message">8 AZN-də xəbərdarlıq, 10 AZN-də ağır model məhdudiyyəti aktivləşir.</p>}
+                    : <p className="ai-budget-message">{(monthlyLimit * 0.8).toFixed(2)} AZN-də xəbərdarlıq, {monthlyLimit.toFixed(2)} AZN-də ağır model məhdudiyyəti aktivləşir.</p>}
+              </article>
+
+              <article className="ai-settings-card ai-token-usage">
+                <div className="ai-settings-card-title">
+                  <Sparkles size={16} />
+                  <div><strong>Aylıq token istifadəsi</strong><span>Bu ayın faktiki istifadə göstəriciləri</span></div>
+                </div>
+                <dl className="ai-token-usage-grid">
+                  <div><dt>Daxil olan</dt><dd>{budgetUsage ? new Intl.NumberFormat('az').format(budgetUsage.inputTokens) : '—'}</dd></div>
+                  <div><dt>Çıxış</dt><dd>{budgetUsage ? new Intl.NumberFormat('az').format(budgetUsage.outputTokens) : '—'}</dd></div>
+                  <div><dt>Cəmi</dt><dd>{budgetUsage ? new Intl.NumberFormat('az').format(budgetUsage.totalTokens) : '—'}</dd></div>
+                </dl>
+                {budgetError && <p className="ai-budget-message" role="alert">{budgetError}</p>}
+                <div className="ai-token-usage-footer">
+                  <span>{budgetLoading ? 'Yüklənir…' : 'Mənbə: /api/budget'}</span>
+                  <button type="button" className="ai-secondary-button" onClick={() => void refreshBudget()} disabled={budgetLoading}>
+                    {budgetLoading ? 'Yüklənir' : 'Yenilə'}
+                  </button>
+                </div>
               </article>
 
               <article className="ai-settings-card">
@@ -669,15 +784,18 @@ function MemoryProposalCard({
 
 function ApprovalCard({
   approval,
+  approving,
   onApprove,
   onCancel,
 }: {
   approval: Approval
+  approving: boolean
   onApprove: (preview: string) => void
   onCancel: () => void
 }) {
   const [editing, setEditing] = useState(false)
   const [preview, setPreview] = useState(approval.preview)
+  const canEditPreview = approval.actionKind === undefined
   const riskLabel = approval.risk === 'high' ? 'Yüksək risk' : approval.risk === 'medium' ? 'Orta risk' : 'Aşağı risk'
   return (
     <article className={`ai-approval-card risk-${approval.risk}`}>
@@ -687,14 +805,14 @@ function ApprovalCard({
       </div>
       <h4>{approval.summary}</h4>
       <p className="ai-approval-description">Önizləmə mətni</p>
-      {editing
+      {editing && canEditPreview
         ? <textarea className="ai-approval-editor" value={preview} onChange={(event) => setPreview(event.target.value)} rows={4} aria-label="Əməl önizləməsini redaktə et" />
         : <pre className="ai-approval-preview">{preview}</pre>}
-      {approval.actionType !== 'weekly_tasks' && <small className="ai-approval-future-note">Xarici əməl yalnız uyğun inteqrasiya qoşulduqda icra ediləcək.</small>}
+      {approval.actionType === 'external' && !approval.actionKind && <small className="ai-approval-future-note">Xarici əməl yalnız uyğun inteqrasiya qoşulduqda icra ediləcək.</small>}
       <div className="ai-approval-actions">
-        <button className="ai-primary-button" type="button" onClick={() => onApprove(preview)}><Check size={13} /> Təsdiqlə</button>
-        <button className="ai-secondary-button" type="button" onClick={() => setEditing((value) => !value)}><Pencil size={13} /> Düzəliş et</button>
-        <button className="ai-danger-button" type="button" onClick={onCancel}><X size={13} /> Ləğv et</button>
+        <button className="ai-primary-button" type="button" onClick={() => onApprove(preview)} disabled={approving}><Check size={13} /> {approving ? 'İcra olunur' : 'Təsdiqlə'}</button>
+        {canEditPreview && <button className="ai-secondary-button" type="button" onClick={() => setEditing((value) => !value)} disabled={approving}><Pencil size={13} /> Düzəliş et</button>}
+        <button className="ai-danger-button" type="button" onClick={onCancel} disabled={approving}><X size={13} /> Ləğv et</button>
       </div>
     </article>
   )

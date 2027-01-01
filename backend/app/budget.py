@@ -11,6 +11,8 @@ from supabase import Client
 class BudgetSnapshot:
     monthly_spend_azn: float
     monthly_limit_azn: float
+    input_tokens: int
+    output_tokens: int
     warning: bool
     heavy_models_blocked: bool
     message: str | None
@@ -19,13 +21,21 @@ class BudgetSnapshot:
         return {
             "monthlySpendAzn": self.monthly_spend_azn,
             "monthlyLimitAzn": self.monthly_limit_azn,
+            "inputTokens": self.input_tokens,
+            "outputTokens": self.output_tokens,
+            "totalTokens": self.input_tokens + self.output_tokens,
             "warning": self.warning,
             "heavyModelsBlocked": self.heavy_models_blocked,
             "message": self.message,
         }
 
 
-def describe_budget(monthly_spend_azn: Decimal, monthly_limit_azn: Decimal) -> BudgetSnapshot:
+def describe_budget(
+    monthly_spend_azn: Decimal,
+    monthly_limit_azn: Decimal,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+) -> BudgetSnapshot:
     blocked = monthly_spend_azn >= monthly_limit_azn
     warning = blocked or monthly_spend_azn >= monthly_limit_azn * Decimal("0.8")
     if blocked:
@@ -41,6 +51,8 @@ def describe_budget(monthly_spend_azn: Decimal, monthly_limit_azn: Decimal) -> B
     return BudgetSnapshot(
         monthly_spend_azn=float(monthly_spend_azn),
         monthly_limit_azn=float(monthly_limit_azn),
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
         warning=warning,
         heavy_models_blocked=blocked,
         message=message,
@@ -78,10 +90,12 @@ def get_budget_snapshot(
     page_size = 1000
     offset = 0
     spend = Decimal("0")
+    input_tokens = 0
+    output_tokens = 0
     while True:
         usage_result = (
             supabase.table("token_usage")
-            .select("cost_azn")
+            .select("cost_azn,input_tokens,output_tokens")
             .eq("user_id", user_id_value)
             .gte("created_at", start.isoformat())
             .lt("created_at", end.isoformat())
@@ -92,11 +106,13 @@ def get_budget_snapshot(
         )
         rows = usage_result.data or []
         spend += sum((Decimal(str(row["cost_azn"])) for row in rows), Decimal("0"))
+        input_tokens += sum(int(row.get("input_tokens") or 0) for row in rows)
+        output_tokens += sum(int(row.get("output_tokens") or 0) for row in rows)
         if len(rows) < page_size:
             break
         offset += page_size
 
-    return describe_budget(spend, limit)
+    return describe_budget(spend, limit, input_tokens, output_tokens)
 
 
 __all__ = ["BudgetSnapshot", "describe_budget", "get_budget_snapshot"]

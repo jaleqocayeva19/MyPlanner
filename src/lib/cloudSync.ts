@@ -105,6 +105,21 @@ function readIdMap(userId: string): IdMap {
   return result
 }
 
+export function ensureLocalTaskIdForCloudId(userId: string, cloudId: string): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cloudId)) {
+    throw new Error('Təsdiqlənmiş tapşırığın bulud ID-si yanlışdır.')
+  }
+
+  const ids = readIdMap(userId)
+  const existing = Object.entries(ids.tasks).find(([, id]) => id === cloudId)
+  if (existing) return existing[0]
+
+  const localId = `agent-task-${cloudId}`
+  ids.tasks[localId] = cloudId
+  localStorage.setItem(mappingKey(userId), JSON.stringify(ids))
+  return localId
+}
+
 function requireResult<T extends { error: { message: string } | null }>(result: T, operation: string) {
   if (result.error) throw new Error(`${operation}: ${result.error.message}`)
 }

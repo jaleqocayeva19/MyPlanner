@@ -38,8 +38,10 @@ import type { Session } from '@supabase/supabase-js'
 import { INITIAL_DATA, STORAGE_KEY } from './data/initialData.js'
 import { AiAgentDrawer } from './components/AiAgentDrawer'
 import { AccountModal } from './components/AccountModal'
+import { approveAgentAction as approveAgentActionRequest } from './services/aiAgentService.js'
 import {
   countCloudData,
+  ensureLocalTaskIdForCloudId,
   getMigrationState,
   hasLocalPlannerData,
   migrateLocalData,
@@ -826,6 +828,34 @@ function App() {
     setNotice(`${uniqueTitles.length} təsdiqlənmiş tapşırıq Həftə ${week} planına əlavə edildi.`)
   }
 
+  async function applyAgentTaskApproval(actionId: string) {
+    if (!session) throw new Error('Əvvəlcə Supabase hesabına daxil olun.')
+    const savedTask = await approveAgentActionRequest(actionId)
+    const localId = ensureLocalTaskIdForCloudId(session.user.id, savedTask.id)
+    setData((current) => {
+      const existing = current.tasks.find((task) => task.id === localId)
+      const priority = typeof savedTask.metadata.priority === 'number'
+        ? savedTask.metadata.priority
+        : existing?.priority ?? 1
+      const task: PlannerTask = {
+        id: localId,
+        title: savedTask.title,
+        description: savedTask.description,
+        done: savedTask.status === 'done' || savedTask.progress >= 100,
+        status: savedTask.status,
+        progress: savedTask.progress,
+        priority,
+        week: savedTask.week ?? undefined,
+      }
+      return {
+        ...current,
+        tasks: existing
+          ? current.tasks.map((item) => item.id === localId ? task : item)
+          : [...current.tasks, task],
+      }
+    })
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -1075,6 +1105,7 @@ function App() {
         activeWeek={activeWeek}
         readiness={averageProgress}
         onAddWeeklyTasks={addAgentWeeklyTasks}
+        onApproveAgentTask={applyAgentTaskApproval}
       />
       <AccountModal
         open={accountOpen}

@@ -4702,6 +4702,45 @@ button {
   gap: 13px;
 }
 
+.ai-token-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.ai-token-usage-grid > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  background: var(--surface-raised);
+}
+
+.ai-token-usage-grid dt {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.ai-token-usage-grid dd {
+  margin: 0;
+  color: var(--ink-strong);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.ai-token-usage-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
 .ai-settings-card-title {
   gap: 8px;
   color: var(--accent-strong);

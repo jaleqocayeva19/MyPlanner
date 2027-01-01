@@ -231,7 +231,7 @@ begin
             when 'create_task' then
                 insert into public.tasks (
                     user_id, title, description, pillar_id, quarter, month, week,
-                    weight, status, progress, period_weights
+                    weight, status, progress, period_weights, metadata
                 )
                 values (
                     p_user_id,
@@ -244,7 +244,8 @@ begin
                     coalesce((action_payload->>'weight')::numeric, 0),
                     coalesce(action_payload->>'status', 'todo'),
                     coalesce((action_payload->>'progress')::smallint, 0),
-                    coalesce(action_payload->'period_weights', '{}'::jsonb)
+                    coalesce(action_payload->'period_weights', '{}'::jsonb),
+                    jsonb_build_object('kind', 'daily_task')
                 )
                 returning * into new_task;
                 action_result := to_jsonb(new_task);
