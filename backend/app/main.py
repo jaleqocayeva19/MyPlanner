@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -52,6 +53,7 @@ def _cors_origins(settings: Settings) -> list[str]:
     return sorted(origins)
 
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 app = FastAPI(
     title="MyPlanner Personal AI OS",
@@ -345,6 +347,7 @@ def chat(
             memories,
         )
     except AIServiceError as error:
+        logger.exception("AI service request failed: %s", error)
         raise HTTPException(status_code=502, detail=str(error)) from error
 
     cost_azn = estimate_cost_azn(
