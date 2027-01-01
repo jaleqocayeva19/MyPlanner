@@ -1,3 +1,4 @@
+import logging
 from functools import lru_cache
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from supabase_auth.errors import AuthApiError
 from app.config import Settings, get_settings
 
 
+logger = logging.getLogger(__name__)
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -47,13 +49,16 @@ def get_current_user(
             and settings.dev_user_id is not None
         ):
             return CurrentUser(settings.dev_user_id)
+        logger.warning("Authentication rejected: Authorization bearer credentials are missing.")
         raise HTTPException(status_code=401, detail="Davam etmək üçün giriş tələb olunur.")
 
     try:
         response = supabase.auth.get_user(credentials.credentials)
     except AuthApiError as error:
+        logger.warning("Supabase rejected the bearer token: %s", error)
         raise HTTPException(status_code=401, detail="Supabase giriş tokeni etibarlı deyil.") from error
 
     if response.user is None:
+        logger.warning("Supabase returned no user for the bearer token.")
         raise HTTPException(status_code=401, detail="Supabase giriş tokeni etibarlı deyil.")
     return CurrentUser(UUID(str(response.user.id)))

@@ -1,5 +1,7 @@
 // @ts-check
 
+import { supabase } from '../lib/supabase.js'
+
 /**
  * @typedef {'goals' | 'projects' | 'decisions' | 'ideas' | 'preferences'} MemoryCategory
  * @typedef {{ role: 'user' | 'assistant', content: string }} AgentMessage
@@ -124,11 +126,21 @@ export async function sendAgentMessage(messages, plannerContext) {
   const lastMessage = messages.at(-1)?.content ?? ''
   if (!API_BASE_URL) return mockResponse(lastMessage, plannerContext)
 
+  /** @type {Record<string, string>} */
+  const headers = { 'Content-Type': 'application/json' }
+  if (supabase) {
+    const { data, error } = await supabase.auth.getSession()
+    if (error) throw new Error(`Supabase session could not be read: ${error.message}`)
+    if (data.session?.access_token) {
+      headers.Authorization = `Bearer ${data.session.access_token}`
+    }
+  }
+
   let response
   try {
     response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/ai/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         messages: messages.slice(-20),
         plannerContext,
